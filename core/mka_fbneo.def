@@ -1,4 +1,4 @@
-LIBRARY mka_fbneo
+LIBRARY arcade_fbneo
 EXPORTS
     FBHeadlessInit
     FBHeadlessExit

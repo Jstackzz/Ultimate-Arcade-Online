@@ -1,4 +1,4 @@
-// From the MK3D launcher (mk3d-rollback/launcher/src), shared with MK Arcade Online.
+// From the MK3D launcher (mk3d-rollback/launcher/src), shared with Ultimate Arcade Online.
 #pragma once
 // The spectator feed between this launcher and its game (docs/PROTOCOL.md 1.10.1): a TCP server on 127.0.0.1 the game
 // connects to (its start line's feed=127.0.0.1:<port>). A player's game writes what spectators need, packets after

@@ -3,31 +3,84 @@ import QtQuick.Controls
 import QtQuick.Window
 import MKArcade.Native
 
-// The app's one window: the backdrop, a stack of screens driven by the controller (or keyboard), and the overlays
+// The launcher's window: the backdrop, a stack of screens driven by the controller (or keyboard), and the overlays
 // (on-screen keyboard, toasts, quit). Screens implement nav(action) and list their button prompts.
+// The menus are in a window, as the MK3D launcher is (or full screen: Settings, DISPLAY). A game is not in it: it
+// opens in its own window (GameWindow.qml, full screen on this window's monitor or in a window, as the games' setting
+// has it), and the launcher stays there to be switched to (Alt+Tab) while the game runs.
 Window {
     id: win
-    width: 1600
-    height: 900
+    // where the menus' window opens: its place and size from last time while that is on a screen, else centred on
+    // the main screen (Settings::windowPlace)
+    readonly property rect place: appSettings.windowPlace(minimumWidth, minimumHeight)
+    x: place.x
+    y: place.y
+    width: place.width
+    height: place.height
     minimumWidth: 960
     minimumHeight: 540
-    visible: true
-    visibility: appSettings.fullscreen ? Window.FullScreen : Window.Windowed
-    title: "MK Arcade Online"
+    title: "Ultimate Arcade Online"
     color: Theme.bg
 
     property int artRevision: 0
     property string wantPreview: ""
     property bool quitting: false
     property bool askedForAccount: false  // this run's PRESS START asked a new PC for an account already
-    readonly property bool inGame: stack.currentItem && stack.currentItem.objectName === "game"
+    readonly property bool gameOpen: gameWin.visible  // a game is running in its window
 
     Binding { target: Theme; property: "s"; value: Math.min(win.width / 1920, win.height / 1080) }
+
+    // --- the display: the menus' setting (a window by default). The game's window has the games' own
+    readonly property bool fullScreen: appSettings.menusFullscreen
+    onFullScreenChanged: showDisplay()
+    // the menus' window was maximized: so it comes back after full screen
+    property bool launcherMaximized: appSettings.windowMaximized()
+    function showDisplay() {
+        const now = visibility
+        if (fullScreen) {
+            if (now === Window.Windowed || now === Window.Maximized) launcherMaximized = now === Window.Maximized
+            if (now !== Window.FullScreen) visibility = Window.FullScreen
+        } else if (now === Window.Minimized) {
+            visibility = Window.Minimized  // put away in full screen: it comes back as the menus' window
+        } else if (now !== Window.Windowed && now !== Window.Maximized) {
+            visibility = launcherMaximized ? Window.Maximized : Window.Windowed
+        }
+    }
+    Component.onCompleted: showDisplay()  // the window shows here (hidden until then): as the settings have it
+    // F11: full screen or a window for the menus (the game's window has its own F11)
+    function toggleFullScreen() { appSettings.menusFullscreen = !appSettings.menusFullscreen }
+    // in front again, as when a game is over or the "back to the launcher" of Alt+Tab
+    function comeForward() {
+        if (visibility === Window.Minimized)
+            visibility = fullScreen ? Window.FullScreen : launcherMaximized ? Window.Maximized : Window.Windowed
+        raise()
+        requestActivate()
+    }
+    // the menus' window as the player leaves it, kept for the next run once it stands still (a move comes in many
+    // steps, and maximizing gives the new size before the new state): its place and size as a plain window, and
+    // whether it is maximized; nothing while it is full screen or minimized
+    function keepPlace() {
+        if (visibility === Window.Windowed) appSettings.keepWindow(Qt.rect(x, y, width, height), false)
+        else if (visibility === Window.Maximized) appSettings.keepWindow(Qt.rect(0, 0, 0, 0), true)
+    }
+    Timer { id: placeTimer; interval: 600; onTriggered: win.keepPlace() }
+    onXChanged: placeTimer.restart()
+    onYChanged: placeTimer.restart()
+    onWidthChanged: placeTimer.restart()
+    onHeightChanged: placeTimer.restart()
+    onVisibilityChanged: placeTimer.restart()
+    onClosing: { keepPlace(); gameWin.close_() }  // closing the launcher ends the app, and a game with it
+    Connections {
+        target: Qt.application
+        function onAboutToQuit() { if (win.visible) win.keepPlace() }
+    }
 
     // --- navigation helpers for the screens
     function push(name, props) {
         const comp = {settings: settingsComp, online: onlineComp, direct: directComp, signin: signInComp,
-                      match: matchComp, lobbies: lobbiesComp, lobby: lobbyComp, board: boardComp}[name]
+                      match: matchComp, lobbies: lobbiesComp, lobby: lobbyComp, board: boardComp,
+                      players: playersComp, invite: inviteComp, tournaments: tournamentsComp,
+                      tournament: tournamentRoomComp}[name]
         props.app = win
         stack.push(comp, props)
     }
@@ -36,7 +89,8 @@ Window {
     }
     // this screen gives way to another (sign-in to what it was for)
     function replace(name, props) {
-        const comp = {home: homeComp, match: matchComp, lobbies: lobbiesComp, lobby: lobbyComp, board: boardComp}[name]
+        const comp = {home: homeComp, match: matchComp, lobbies: lobbiesComp, lobby: lobbyComp, board: boardComp,
+                      players: playersComp, tournaments: tournamentsComp}[name]
         props.app = win
         stack.replace(comp, props)
     }
@@ -59,27 +113,37 @@ Window {
         wantPreview = set
         previewTimer.restart()
     }
+    // a game opens in its own window; one game at a time (there is one emulator), so a second start brings the
+    // running game's window forward instead
     function startGame(set, mode) {
+        if (gameOpen) { gameWin.bringForward(); return }
         previewTimer.stop()
         emu.play(set, mode)
-        stack.push(gameComp, {app: win, set: set, mode: mode})
+        gameWin.open(set, mode)
     }
     function startNetGame(set, side, port, peer, delay) {
+        if (gameOpen) { gameWin.bringForward(); return }
         previewTimer.stop()
         emu.playNet(set, side, port, peer, delay)
-        stack.push(gameComp, {app: win, set: set, mode: "net"})
+        gameWin.open(set, "net")
+    }
+    // the game is over: its window goes, the launcher is in front, and its screens' preview comes back
+    function closeGame() {
+        input.gameMode = false
+        gameWin.close_()
+        comeForward()
+        previewTimer.restart()
     }
     function leaveGame() {
         emu.stop()
-        input.gameMode = false
-        stack.pop()
+        closeGame()
     }
 
     Timer {
         id: previewTimer
         interval: 380
         onTriggered: {
-            if (win.inGame) return
+            if (win.gameOpen) return  // one emulator: no previews while a game runs
             if (win.wantPreview === "") { if (emu.mode === "preview") emu.stop(); return }
             if (emu.mode === "preview" && emu.set === win.wantPreview) return
             emu.play(win.wantPreview, "preview")
@@ -92,13 +156,11 @@ Window {
         function onLinkStarted(set) {
             previewTimer.stop()
             osk.close()
-            if (!win.inGame) stack.push(gameComp, {app: win, set: set, mode: "link"})
+            if (win.gameOpen && gameWin.mode !== "link") gameWin.close_()  // the match takes the emulator
+            if (!win.gameOpen) gameWin.open(set, "link")
         }
         function onLinkParked() {
-            if (win.inGame && stack.currentItem.mode === "link") {
-                input.gameMode = false
-                stack.pop()
-            }
+            if (win.gameOpen && gameWin.mode === "link") win.closeGame()
         }
     }
     Connections {
@@ -108,22 +170,30 @@ Window {
     Connections {
         target: input
         function onNav(a) {
+            if (win.gameOpen && gameWin.active) { gameWin.nav(a); return }  // the game's own menus
             if (osk.visible) { osk.nav(a); return }
             if (win.quitting) { win.quitNav(a); return }
             if (found.visible) { found.nav(a); return }
+            if (inviteCard.visible) { inviteCard.nav(a); return }
+            if (updatePrompt.visible) { updatePrompt.nav(a); return }
             if (stack.currentItem && stack.currentItem.nav) stack.currentItem.nav(a)
         }
+        function onNavReleased(a) { found.released(a) }
         function onPauseRequested() {
-            if (stack.currentItem && stack.currentItem.pauseRequested) stack.currentItem.pauseRequested()
+            if (win.gameOpen) gameWin.pauseRequested()
         }
     }
 
+    // the app ends: Qt asks every window to close first, and the game's window (which keeps its X for itself) lets
+    // that one through
+    property bool exiting: false
+    function quitApp() { exiting = true; Qt.quit() }
     property int quitIndex: 1
     function quitNav(a) {
         if (a === "left" || a === "right") quitIndex = 1 - quitIndex
         else if (a === "back") quitting = false
         else if (a === "accept" || a === "start") {
-            if (quitIndex === 0) Qt.quit()
+            if (quitIndex === 0) quitApp()
             else quitting = false
         }
     }
@@ -133,7 +203,7 @@ Window {
         anchors.fill: parent
         focus: true
         Keys.onPressed: (e) => {
-            if (e.key === Qt.Key_F11) { appSettings.fullscreen = !appSettings.fullscreen; e.accepted = true; return }
+            if (e.key === Qt.Key_F11) { win.toggleFullScreen(); e.accepted = true; return }
             if (osk.visible && !input.gameMode && e.text.length > 0 && !/^[\s]$/.test(e.text) &&
                     e.key !== Qt.Key_Escape && e.key !== Qt.Key_Return && e.key !== Qt.Key_Enter) {
                 osk.typed(e.text, e.key)
@@ -148,11 +218,10 @@ Window {
 
         Background {
             anchors.fill: parent
-            visible: !win.inGame
         }
         Backdrop {
             anchors.fill: parent
-            active: !win.inGame
+            active: !win.gameOpen
         }
 
         StackView {
@@ -184,11 +253,39 @@ Window {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            visible: !win.inGame && !osk.visible
+            visible: !osk.visible
             items: stack.currentItem && stack.currentItem.prompts ? stack.currentItem.prompts : []
         }
 
+        // a game is running in its window: the way back to it (a click; or choose its mode again)
+        Rectangle {
+            visible: win.gameOpen
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.top
+            anchors.topMargin: Theme.px(14)
+            width: backText.implicitWidth + Theme.px(40)
+            height: Theme.px(40)
+            radius: Theme.px(6)
+            color: "#e0100c0b"
+            border.color: Theme.gold
+            Text {
+                id: backText
+                anchors.centerIn: parent
+                text: "GAME RUNNING  ·  BACK TO THE GAME"
+                color: Theme.goldLight
+                font.family: Theme.font
+                font.pixelSize: Theme.px(17)
+                font.weight: Font.Bold
+                font.letterSpacing: Theme.px(2)
+            }
+            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: gameWin.bringForward() }
+        }
+
+        UpdatePrompt { id: updatePrompt; app: win }  // a newer release on GitHub (Updater.h): A updates, B later
         MatchFound { id: found }
+        InviteCard { id: inviteCard; app: win }  // a lobby invite (PLAYERS ONLINE's): A joins, B declines
+        TournamentLink { app: win; screens: stack }                     // brings a tournament's room up (TournamentLink.qml)
+        Presence { screens: stack; gameWindow: gameWin }                // tells the server which game the player is in (PLAYERS ONLINE)
         Toast { id: toastItem }
         OnScreenKeyboard { id: osk; objectName: "osk" }  // the name: --shot's type: steps
 
@@ -232,9 +329,13 @@ Window {
     Component { id: directComp; DirectScreen {} }
     Component { id: settingsComp; SettingsScreen {} }
     Component { id: signInComp; SignInScreen {} }
-    Component { id: matchComp; MatchScreen {} }
+    Component { id: matchComp; MatchScreen { objectName: "match" } }  // match, lobby: the display between matches
     Component { id: lobbiesComp; LobbiesScreen {} }
-    Component { id: lobbyComp; LobbyRoomScreen {} }
+    Component { id: lobbyComp; LobbyRoomScreen { objectName: "lobby" } }
     Component { id: boardComp; LeaderboardScreen {} }
-    Component { id: gameComp; GameScreen { objectName: "game" } }
+    Component { id: playersComp; PlayersScreen {} }
+    Component { id: inviteComp; InviteScreen {} }
+    Component { id: tournamentsComp; TournamentsScreen {} }
+    Component { id: tournamentRoomComp; TournamentRoomScreen {} }
+    GameWindow { id: gameWin; app: win }
 }

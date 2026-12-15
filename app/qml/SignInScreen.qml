@@ -111,7 +111,7 @@ Item {
         anchors.topMargin: Theme.px(70)
         spacing: Theme.px(6)
         Text {
-            text: root.welcome ? "WELCOME TO MK ARCADE ONLINE" : "MK3D SERVER  ·  ONLINE"
+            text: root.welcome ? "WELCOME TO ULTIMATE ARCADE ONLINE" : "MK3D SERVER  ·  ONLINE"
             color: Theme.dim
             font.family: Theme.font
             font.pixelSize: Theme.px(22)

@@ -1,4 +1,4 @@
-// From the MK3D launcher (mk3d-rollback/launcher/src), shared with MK Arcade Online.
+// From the MK3D launcher (mk3d-rollback/launcher/src), shared with Ultimate Arcade Online.
 #pragma once
 
 #include <functional>
@@ -69,9 +69,12 @@ public:
     QList<GameProcess*> runningGames() const { return {game_, solo_, localA_, localB_}; }
 
     bool findMatch(const QueueRequest& req, QString* error);
-    void cancelSearch();
+    // `why` ends "Search cancelled ..." in the log ("by the player" when empty); `decline`'s ends "Match declined"
+    void cancelSearch(const QString& why = QString());
     void accept();
-    void decline();
+    void decline(const QString& why = QString());
+    // the queue match now on was accepted by the launcher itself (Settings, Accept matches automatically)
+    bool autoAccepted() const { return autoAccepted_; }
     // After a queue match the two players stay together in a series (docs/PROTOCOL.md, series): a casual rematch
     // whenever both choose one, a ranked set until one has won its matches. Its last state ({} when none).
     QJsonObject series() const { return series_; }
@@ -197,6 +200,7 @@ private:
     bool soloFrozen_ = false, gameFrozen_ = false;
     QList<quintptr> soloHidden_, gameHidden_;  // the windows freezing hid, shown again by thawing
     bool showWhenReady_ = false;  // standby: the match's game started on accepting; to the front once it is up
+    bool autoAccepted_ = false;  // see autoAccepted()
     bool closeWhenIdle_ = false;  // a lobby was left: game_ goes once idle (closeGameWhenIdle)
     bool leaveQuit_ = false;  // game_ quit as its player left the lobby during its match (reported as such)
     QPointer<GameProcess> lobbyGame_;  // the game a lobby's Ready wants (prepareGame): a cancelled search leaves it be

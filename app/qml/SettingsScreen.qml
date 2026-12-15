@@ -2,21 +2,31 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 
-// Settings in tabs (LB / RB): display, sound, controls, online and the ROM library.
+// Settings in tabs (LB / RB): display, sound, controls (remapping the games' buttons and keys, per player), online and
+// the ROM library.
 Item {
     id: root
     property var app
     property int tab: 0
     property int row: 0
+    property int ctlPlayer: 0      // CONTROLS: whose buttons are shown (0, 1)
+    property int listenAction: -1  // CONTROLS: the action waiting for a press
     readonly property var tabs: ["DISPLAY", "SOUND", "CONTROLS", "ONLINE", "LIBRARY"]
-    readonly property var prompts: [{action: "tabLeft", text: "Tab"}, {action: "tabRight", text: "Tab"},
-                                    {action: "dpad", text: "Change"}, {action: "back", text: "Back"}]
+    readonly property bool onAction: tab === 2 && row >= 1 && row <= actionCount
+    readonly property var prompts: input.listening ? [{action: "back", text: "Cancel"}]
+        : onAction ? [{action: "tabLeft", text: "Tab"}, {action: "tabRight", text: "Tab"}, {action: "dpad", text: "Move"},
+                      {action: "accept", text: "Remap"}, {action: "back", text: "Back"}]
+        : [{action: "tabLeft", text: "Tab"}, {action: "tabRight", text: "Tab"},
+           {action: "dpad", text: "Change"}, {action: "back", text: "Back"}]
+    readonly property int actionCount: 7   // controls::kActions: HIGH PUNCH to START
     readonly property var scaleModes: ["fit", "stretch", "pixel"]
 
     readonly property var rowsByTab: [
         [
-            {label: "Window", kind: "choice", values: ["Full screen", "Window"], get: () => appSettings.fullscreen ? 0 : 1,
-             set: (i) => appSettings.fullscreen = (i === 0)},
+            {label: "Menus", kind: "choice", values: ["Window", "Full screen"], get: () => appSettings.menusFullscreen ? 1 : 0,
+             set: (i) => appSettings.menusFullscreen = (i === 1)},
+            {label: "Games", kind: "choice", values: ["Full screen", "Window"], get: () => appSettings.gamesFullscreen ? 0 : 1,
+             set: (i) => appSettings.gamesFullscreen = (i === 0)},
             {label: "Picture", kind: "choice", values: ["4:3, as the arcade monitor", "Stretch to the screen", "Whole pixels"],
              get: () => Math.max(0, root.scaleModes.indexOf(appSettings.scaleMode)), set: (i) => appSettings.scaleMode = root.scaleModes[i]},
             {label: "Filter", kind: "choice", values: ["Sharp", "Smooth"], get: () => appSettings.smooth ? 1 : 0,
@@ -27,12 +37,26 @@ Item {
             {label: "Menu attract volume", kind: "slider", get: () => appSettings.menuVolume, set: (v) => appSettings.menuVolume = v}
         ],
         [
-            {label: "Controllers", kind: "info", value: () => input.padCount ? input.padNames.join(", ") : "None, the keyboard plays"},
-            {label: "Punches", kind: "info", value: () => "High: X / □     Low: A / ✕     Keyboard: U, J"},
-            {label: "Kicks", kind: "info", value: () => "High: Y / △     Low: B / ○     Keyboard: O, L"},
-            {label: "Block · Run", kind: "info", value: () => "Block: LB or RB     Run: LT or RT     Keyboard: I, K"},
-            {label: "Start · Pause", kind: "info", value: () => "START inserts a coin and joins     BACK / VIEW or Esc pauses"}
-        ],
+            {label: "Player", kind: "choice", values: ["PLAYER 1", "PLAYER 2"], get: () => root.ctlPlayer,
+             set: (i) => root.ctlPlayer = i}
+        ].concat([0, 1, 2, 3, 4, 5, 6].map((a) => ({
+            kind: "binding", action: a,
+            label: input.bindings[0][a].name,
+            pad: () => input.bindings[root.ctlPlayer][a].pad,
+            keys: () => input.bindings[root.ctlPlayer][a].keys,
+            act: () => {
+                root.listenAction = a
+                if (!input.listen(root.ctlPlayer, a)) {
+                    root.listenAction = -1
+                    root.app.toast(input.listenNote)
+                }
+            }
+        }))).concat([
+            {label: "Reset to defaults", kind: "action", act: () => {
+                input.resetBindings(root.ctlPlayer)
+                root.app.toast("PLAYER " + (root.ctlPlayer + 1) + ": BACK TO THE DEFAULTS")
+            }}
+        ]),
         [
             {label: "Account", kind: "info", value: () => online.state === "signedIn" ? online.account
                                                         : "Not signed in (ONLINE on a game's menu)"},
@@ -45,6 +69,8 @@ Item {
              set: (i) => appSettings.maxPing = [0, 80, 120, 160, 200][i]},
             {label: "Search again after a series", kind: "choice", values: ["No", "Yes"],
              get: () => appSettings.searchAgain ? 1 : 0, set: (i) => appSettings.searchAgain = i === 1},
+            {label: "Accept matches automatically", kind: "choice", values: ["No", "Yes"],
+             get: () => appSettings.autoAccept ? 1 : 0, set: (i) => appSettings.autoAccept = i === 1},
             {label: "Hide my IP address from opponents", kind: "choice", values: ["No", "Yes (through the server)"],
              get: () => appSettings.hideIp ? 1 : 0, set: (i) => appSettings.hideIp = i === 1},
             {label: "Input delay", kind: "choice", values: ["0 frames", "1 frame", "2 frames", "3 frames", "4 frames", "5 frames", "6 frames"],
@@ -75,6 +101,15 @@ Item {
         const it = list.itemAt(row)
         if (it) it.nav(a)
     }
+
+    Connections {
+        target: input
+        function onListened(result) {
+            root.listenAction = -1
+            if (result !== "") root.app.toast(result)
+        }
+    }
+    Component.onDestruction: input.stopListening()
 
     FolderDialog {
         id: folderDialog
@@ -127,7 +162,38 @@ Item {
         }
     }
 
+    // CONTROLS: whose controller and what the page does
+    Text {
+        visible: root.tab === 2
+        anchors.left: panel.left
+        anchors.bottom: panel.top
+        anchors.bottomMargin: Theme.px(10)
+        text: {
+            const n = input.padNames
+            const who = root.ctlPlayer < n.length ? n[root.ctlPlayer]
+                      : root.ctlPlayer === 1 && n.length === 1 ? n[0] + " (no second controller)" : "no controller"
+            return "PLAYER " + (root.ctlPlayer + 1) + "  \u00B7  " + who.toUpperCase() + (root.ctlPlayer === 0 ? "  \u00B7  KEYBOARD" : "")
+        }
+        color: Theme.dim
+        font.family: Theme.font
+        font.pixelSize: Theme.px(20)
+        font.weight: Font.DemiBold
+        font.letterSpacing: Theme.px(1.5)
+    }
+    Text {
+        visible: root.tab === 2
+        anchors.right: panel.right
+        anchors.bottom: panel.top
+        anchors.bottomMargin: Theme.px(10)
+        text: "A: PRESS A NEW BUTTON OR KEY  \u00B7  B OR ESC CANCELS (HOLD B TO USE IT)  \u00B7  A TAKEN BUTTON SWAPS"
+        color: Theme.faint
+        font.family: Theme.font
+        font.pixelSize: Theme.px(17)
+        font.letterSpacing: Theme.px(1)
+    }
+
     Rectangle {
+        id: panel
         anchors.horizontalCenter: parent.horizontalCenter
         y: Theme.px(330)
         width: Theme.px(1500)
@@ -143,25 +209,60 @@ Item {
             Repeater {
                 id: list
                 model: root.rows
-                SettingRow {
+                Column {  // a line, with CONTROLS' columns' names above the first binding
+                    id: line
                     required property var modelData
                     required property int index
-                    current: index === root.row
-                    label: modelData.label
-                    kind: modelData.kind
-                    values: modelData.values || []
-                    choice: modelData.get && modelData.kind === "choice" ? modelData.get() : 0
-                    amount: modelData.get && modelData.kind === "slider" ? modelData.get() : 0
-                    value: modelData.value ? modelData.value() : ""
-                    onChanged: (d) => {
-                        if (modelData.kind === "choice")
-                            modelData.set((modelData.get() + d + modelData.values.length) % modelData.values.length)
-                        else if (modelData.kind === "slider")
-                            modelData.set(Math.max(0, Math.min(100, modelData.get() + d * 5)))
+                    width: parent.width
+                    function nav(a) { return item.nav(a) }
+                    Item {
+                        visible: root.tab === 2 && line.index === 1
+                        width: parent.width
+                        height: visible ? Theme.px(30) : 0
+                        Row {
+                            anchors.right: parent.right
+                            anchors.rightMargin: Theme.px(26)
+                            spacing: Theme.px(20)
+                            Text {
+                                width: Theme.px(520)
+                                text: "CONTROLLER"
+                                color: Theme.faint
+                                font.family: Theme.font; font.pixelSize: Theme.px(18); font.letterSpacing: Theme.px(2)
+                            }
+                            Text {
+                                width: Theme.px(360)
+                                text: "KEYBOARD"
+                                color: Theme.faint
+                                font.family: Theme.font; font.pixelSize: Theme.px(18); font.letterSpacing: Theme.px(2)
+                            }
+                        }
                     }
-                    onActivated: {
-                        if (modelData.edit) modelData.edit()
-                        else if (modelData.act) modelData.act()
+                    SettingRow {
+                        id: item
+                        current: index === root.row
+                        compact: root.tab === 2
+                        padChips: modelData.kind === "binding" ? modelData.pad() : []
+                        keyChips: modelData.kind === "binding" ? modelData.keys() : []
+                        hasKeys: root.ctlPlayer === 0
+                        waiting: modelData.kind === "binding" && input.listening && root.listenAction === modelData.action
+                        waitText: input.listenNote !== "" ? input.listenNote.toUpperCase()
+                                  : "PRESS A BUTTON" + (root.ctlPlayer === 0 ? " OR A KEY" : "") + "..."
+                        label: modelData.label
+                        kind: modelData.kind
+                        values: modelData.values || []
+                        choice: modelData.get && modelData.kind === "choice" ? modelData.get() : 0
+                        amount: modelData.get && modelData.kind === "slider" ? modelData.get() : 0
+                        value: modelData.value ? modelData.value() : ""
+                        onChanged: (d) => {
+                            if (modelData.kind === "choice")
+                                modelData.set((modelData.get() + d + modelData.values.length) % modelData.values.length)
+                            else if (modelData.kind === "slider")
+                                modelData.set(Math.max(0, Math.min(100, modelData.get() + d * 5)))
+                        }
+                        onActivated: {
+                            if (modelData.edit) modelData.edit()
+                            else if (modelData.act) modelData.act()
+                        }
                     }
                 }
             }

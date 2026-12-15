@@ -1,6 +1,6 @@
 // What the Midway-only core leaves out and the shared burner code still names: CD images (no CD system is built),
 // hard disk images (only Killer Instinct has one) and artwork overlays (bezels, .lay files: burn_artwork.cpp needs
-// plutosvg, and the games draw their own frame). Linked into mka_fbneo.dll, subject to the FB Neo license.
+// plutosvg, and the games draw their own frame). Linked into arcade_fbneo.dll, subject to the FB Neo license.
 #include "burner.h"
 #include "burnint.h"
 

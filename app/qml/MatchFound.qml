@@ -1,22 +1,46 @@
 import QtQuick
 
-// MATCH FOUND, over whatever screen the player is on while a Ranked or Kasual search runs: A accepts, B declines, and
-// the time to answer runs down.
+// MATCH FOUND, over whatever screen the player is on while a Ranked or Kasual search runs. With Settings, Accept
+// matches automatically (the default) the match is accepted as it is found, and this shows who it is against and that
+// it connects; otherwise A accepts, and the time to answer runs down. Declining keeps the two players apart for a
+// while, so it is never one press: B is held for a second (the bar fills), and A never declines.
 Item {
     id: root
     anchors.fill: parent
-    visible: online.phase === "found"
-    property int index: 0
+    visible: online.phase === "found" || (online.phase === "connecting" && online.autoAccepted)
+    readonly property bool auto: online.autoAccepted
     readonly property var found: online.found
     readonly property var opponent: found.opponent || ({})
-    onVisibleChanged: if (visible) index = 0
+    readonly property int holdMs: 1000
+    property bool holding: false
+    property real hold: 0       // 0 to 1: B held, towards the decline
+    onVisibleChanged: endHold()
 
+    function beginHold() { holding = true; holdAnim.restart() }
+    function endHold() {
+        holding = false
+        holdAnim.stop()
+        hold = 0
+    }
     function nav(a) {
-        if (a === "left" || a === "right") index = 1 - index
-        else if (a === "back") online.decline()
-        else if (a === "accept" || a === "start") {
-            if (index === 0) online.accept()
-            else online.decline()
+        if (a === "back") {
+            // a key held before this came up (the search's B) or repeating is not a new press
+            if (!holding && !input.backRepeat()) beginHold()
+        } else if (!auto && (a === "accept" || a === "start")) {
+            online.accept()
+        }
+    }
+    function released(a) { if (a === "back") endHold() }
+    NumberAnimation {
+        id: holdAnim
+        target: root
+        property: "hold"
+        from: 0
+        to: 1
+        duration: root.holdMs
+        onFinished: {
+            root.endHold()
+            online.decline()
         }
     }
 
@@ -77,19 +101,49 @@ Item {
                 font.letterSpacing: Theme.px(2)
             }
             Item { width: 1; height: Theme.px(6) }
-            Row {
+            // accepted for the player: nothing to press; else A accepts, and the time runs down
+            ModeButton {
                 anchors.horizontalCenter: parent.horizontalCenter
-                spacing: Theme.px(24)
-                ModeButton { label: "ACCEPT"; current: root.index === 0 }
-                ModeButton { label: "DECLINE"; current: root.index === 1 }
+                visible: !root.auto
+                label: "ACCEPT"
+                current: true
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: online.acceptSeconds + " S"
-                color: online.acceptSeconds <= 5 ? Theme.bad : Theme.gold
+                text: root.auto ? "CONNECTING..." : online.acceptSeconds + " S"
+                color: !root.auto && online.acceptSeconds <= 5 ? Theme.bad : Theme.gold
                 font.family: Theme.font
                 font.pixelSize: Theme.px(26)
                 font.weight: Font.Bold
+                font.letterSpacing: Theme.px(2)
+            }
+            // declining: B held, the bar fills
+            Column {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: Theme.px(8)
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: root.holding ? "DECLINING..." : "HOLD B TO DECLINE"
+                    color: root.holding ? Theme.bad : Theme.faint
+                    font.family: Theme.font
+                    font.pixelSize: Theme.px(18)
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: Theme.px(2)
+                }
+                Rectangle {
+                    width: Theme.px(300)
+                    height: Theme.px(8)
+                    radius: height / 2
+                    color: "#1a1412"
+                    border.color: Theme.line
+                    border.width: 1
+                    Rectangle {
+                        width: parent.width * root.hold
+                        height: parent.height
+                        radius: parent.radius
+                        color: Theme.bad
+                    }
+                }
             }
         }
     }

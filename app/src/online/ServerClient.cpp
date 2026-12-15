@@ -1,4 +1,4 @@
-// From the MK3D launcher (mk3d-rollback/launcher/src), shared with MK Arcade Online.
+// From the MK3D launcher (mk3d-rollback/launcher/src), shared with Ultimate Arcade Online.
 #include "ServerClient.h"
 
 #include <QCryptographicHash>
@@ -12,7 +12,7 @@
 
 namespace {
 constexpr int kMaxLine = 64 * 1024;
-const char* kClientName = "mk-arcade-online";
+const char* kClientName = "ultimate-arcade-online";
 
 QHostAddress plainV4(const QHostAddress& a) {
     bool ok = false;
@@ -183,8 +183,10 @@ void ServerClient::sendHello() {
                       {QStringLiteral("version"), QStringLiteral(MKA_VERSION)},
                       {QStringLiteral("product"), QStringLiteral("mkarcade")},
                       {QStringLiteral("os"), QStringLiteral("windows")},
-                      // no King of the Hill lobbies (docs/PROTOCOL.md 1.10.2) here, nor watching matches
-                      {QStringLiteral("features"), QJsonArray{}}};
+                      // PLAYERS ONLINE (1.14), lobby invites (1.10.3, 2.0.18), tournaments (1.15) and King of the
+                      // Hill lobbies (1.10.2: their line watches each match, 1.10.1)
+                      {QStringLiteral("features"), QJsonArray{QStringLiteral("players"), QStringLiteral("invite"),
+                                                              QStringLiteral("tournament"), QStringLiteral("koth")}}};
     send(hello);
 }
 

@@ -1,5 +1,5 @@
 #pragma once
-// The emulation core, mka_fbneo.dll (core/), loaded at run time. FBNeo keeps its machine in globals, so one loaded
+// The emulation core, arcade_fbneo.dll (core/), loaded at run time. FBNeo keeps its machine in globals, so one loaded
 // copy runs one game: a new game unloads the DLL and loads it again, which starts it from clean globals.
 #include <QString>
 

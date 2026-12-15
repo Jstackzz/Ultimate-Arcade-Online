@@ -20,10 +20,21 @@ Item {
     readonly property var buttons: seriesOn ? (series.ranked ? ["LEAVE SET"] : ["REMATCH", "LEAVE"])
                                  : searching || busy ? ["CANCEL"]
                                  : ["SEARCH AGAIN", "BACK"]
-    readonly property var prompts: [{action: "accept", text: "Select"}, {action: "back", text: searching ? "Cancel" : "Back"}]
+    // while a search runs only B does anything (it cancels); A has nothing to select
+    readonly property bool waiting: searching || busy
+    readonly property var prompts: waiting ? [{action: "back", text: "Cancel"}]
+                                 : [{action: "accept", text: "Select"}, {action: "back", text: "Back"}]
+    // presses in the first moments of a search are ignored: a double press of the button that started it must not
+    // cancel it (and a cancelled search is another to start, and another wait)
+    readonly property int guardMs: 750
+    property double guardUntil: 0
+    onSearchingChanged: if (searching) guardUntil = Date.now() + guardMs
 
     function start() {
-        if (online.phase === "idle" && !seriesOn) online.search(root.game.id, root.ranked)
+        if (online.phase === "idle" && !seriesOn) {
+            guardUntil = Date.now() + guardMs
+            online.search(root.game.id, root.ranked)
+        }
     }
     Component.onCompleted: start()
 
@@ -31,7 +42,11 @@ Item {
         if (label === "REMATCH") online.rematch()
         else if (label === "LEAVE" || label === "LEAVE SET") online.leaveSeries()
         else if (label === "CANCEL") online.cancelSearch()
-        else if (label === "SEARCH AGAIN") { online.clearResult(); online.search(root.game.id, root.ranked) }
+        else if (label === "SEARCH AGAIN") {
+            guardUntil = Date.now() + guardMs
+            online.clearResult()
+            online.search(root.game.id, root.ranked)
+        }
         else if (label === "BACK") leave()
     }
     function leave() {
@@ -41,6 +56,8 @@ Item {
         app.pop()
     }
     function nav(a) {
+        if (Date.now() < guardUntil) return
+        if (waiting && a !== "back") return  // A, start and the rest do nothing while it searches
         index = Math.min(index, buttons.length - 1)
         if (a === "left") index = (index + buttons.length - 1) % buttons.length
         else if (a === "right") index = (index + 1) % buttons.length
@@ -212,7 +229,7 @@ Item {
                         required property string modelData
                         required property int index
                         label: modelData
-                        current: index === root.index
+                        current: index === root.index && !root.waiting
                     }
                 }
             }

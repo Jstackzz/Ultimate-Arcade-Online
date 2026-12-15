@@ -1,4 +1,4 @@
-// From the MK3D launcher (mk3d-rollback/launcher/src), shared with MK Arcade Online.
+// From the MK3D launcher (mk3d-rollback/launcher/src), shared with Ultimate Arcade Online.
 #pragma once
 // The launcher's UDP side during match setup (docs/PROTOCOL.md section 2), on the game port:
 // hello to the server's rendezvous, then punch both peer candidates and measure the round trip.

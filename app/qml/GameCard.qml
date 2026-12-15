@@ -11,7 +11,7 @@ Item {
     property bool live: false
     property int artRevision: 0
     readonly property string art: game.set ? library.artUrl(game.set) : ""
-    readonly property bool showingLive: live && liveView.hasFrame && emu.set === game.set
+    readonly property bool showingLive: live && liveView.hasFrame && emu.set === game.set && emu.mode === "preview"
 
     width: Theme.px(440)
     height: frame.height + Theme.px(64)
@@ -62,7 +62,7 @@ Item {
             id: liveView
             anchors.fill: parent
             anchors.margins: parent.border.width
-            session: card.live ? emu : null
+            session: card.live && emu.mode === "preview" ? emu : null
             filtered: true
             visible: card.showingLive
         }

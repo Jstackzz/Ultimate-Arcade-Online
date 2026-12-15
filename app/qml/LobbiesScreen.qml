@@ -1,9 +1,11 @@
 import QtQuick
 import QtQuick.Controls
 
-// Lobbies for one game: make one (a room with a code, an optional password) or join one from the list or by its code.
-// Online Practice (practice: true) is the same with a private room for two, which a friend joins by its code alone.
-// Once in a lobby, its room screen takes over.
+// Lobbies for one game: make one (a room with a code, an optional password, or King of the Hill: the winner stays on,
+// the others wait in line) or join one from the list or by its code. A lobby whose two places are taken is watched:
+// each of its matches plays in this player's game window (a King of the Hill one puts them in line, watching). Online
+// Practice (practice: true) is the same with a private room for two, which a friend joins by its code alone. Once in a
+// lobby, its room screen takes over.
 Item {
     id: root
     property var app
@@ -11,10 +13,17 @@ Item {
     property bool practice: false
     property int row: 0
     readonly property var shown: online.lobbies.filter(l => l.game === root.game.id && l.mode === "kombat")
-    readonly property int actions: practice ? 2 : 3
+    readonly property var actionList: practice ? ["Make a practice room", "Join a friend's room by code"]
+        : ["Make a lobby", "Make a lobby with a password"]
+              .concat(online.serverHas("koth") ? ["Make a King of the Hill lobby"] : []).concat(["Join by code"])
+    readonly property int actions: actionList.length
     readonly property int rows: actions + (practice ? 0 : shown.length)
-    readonly property var prompts: [{action: "accept", text: "Select"}, {action: "option", text: "Refresh"},
-                                    {action: "back", text: "Back"}]
+    // a lobby whose two places are taken (or with a match on) is watched; King of the Hill's puts the player in line
+    function full(l) { return l.players >= l.max_players || l.state === "in_match" }
+    readonly property var rowLobby: row >= actions ? shown[row - actions] : null
+    readonly property var prompts: [{action: "accept", text: !rowLobby ? "Select" : rowLobby.koth ? (full(rowLobby) ? "Get in line" : "Join")
+                                                         : full(rowLobby) ? "Watch" : "Join"},
+                                    {action: "option", text: "Refresh"}, {action: "back", text: "Back"}]
 
     function refresh() { if (!practice) online.refreshLobbies(root.game.id) }
     Component.onCompleted: refresh()
@@ -29,8 +38,8 @@ Item {
         }
     }
 
-    function create(password) {
-        online.createLobby(root.game.id, root.practice ? "sparring" : "kombat", password)
+    function create(password, koth) {
+        online.createLobby(root.game.id, root.practice ? "sparring" : "kombat", password, koth === true)
     }
     function joinByCode() {
         app.keyboard("Lobby code (5 letters and digits)", "", false, 5, (code) => {
@@ -44,16 +53,20 @@ Item {
             else joinByCode()
             return
         }
-        if (i === 0) create("")
-        else if (i === 1)
+        const act = actionList[i]
+        if (act === "Make a lobby") create("")
+        else if (act === "Make a lobby with a password")
             app.keyboard("Password for your lobby", "", false, 32, (pw) => create(pw), {keepCase: true})
-        else if (i === 2) joinByCode()
+        else if (act === "Make a King of the Hill lobby") create("", true)
+        else if (act === "Join by code") joinByCode()
         else {
             const l = shown[i - actions]
             if (!l) return
+            // a plain lobby that is full is watched; King of the Hill's join puts the player in line when it is
+            const go = (pw) => { if (!l.koth && full(l)) online.watchLobby(l.id, pw); else online.joinLobby(l.id, pw) }
             if (l.locked)
-                app.keyboard("Password for " + l.name, "", false, 32, (pw) => online.joinLobby(l.id, pw), {keepCase: true})
-            else online.joinLobby(l.id, "")
+                app.keyboard("Password for " + l.name, "", false, 32, (pw) => go(pw), {keepCase: true})
+            else go("")
         }
     }
     function nav(a) {
@@ -116,8 +129,7 @@ Item {
                 width: flick.width
                 spacing: Theme.px(8)
                 Repeater {
-                    model: root.practice ? ["Make a practice room", "Join a friend's room by code"]
-                                         : ["Make a lobby", "Make a lobby with a password", "Join by code"]
+                    model: root.actionList
                     SettingRow {
                         required property string modelData
                         required property int index
@@ -143,10 +155,15 @@ Item {
                         required property var modelData
                         required property int index
                         current: root.row === index + root.actions
-                        label: (modelData.locked ? "🔒 " : "") + modelData.name
+                        label: (modelData.locked ? "🔒 " : "") + modelData.name +
+                               (modelData.koth ? "   ♛ KING OF THE HILL" : "")
                         kind: "info"
                         value: modelData.id + "   ·   " + modelData.players + "/" + modelData.max_players +
+                               (modelData.koth && modelData.in_line > 0 ? "   ·   " + modelData.in_line + " IN LINE" : "") +
                                (modelData.state === "in_match" ? "   ·   IN A MATCH" : "") +
+                               (modelData.spectators - (modelData.koth ? modelData.in_line : 0) > 0
+                                ? "   ·   " + (modelData.spectators - (modelData.koth ? modelData.in_line : 0)) + " WATCHING"
+                                : "") +
                                "   ·   " + String(modelData.region || "").toUpperCase()
                     }
                 }

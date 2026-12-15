@@ -1,4 +1,4 @@
-// Force-included into every file of mka_fbneo.dll: what FBNeo's headless (POSIX-minded) front end expects from its
+// Force-included into every file of arcade_fbneo.dll: what FBNeo's headless (POSIX-minded) front end expects from its
 // platform that MSVC spells differently. Subject to the FB Neo license, like the rest of the DLL.
 #pragma once
 

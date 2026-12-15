@@ -5,7 +5,7 @@
 #include <QStringList>
 
 namespace paths {
-QString dataDir();      // the app's data folder (%APPDATA%\MK Arcade Online)
+QString dataDir();      // the app's data folder (%APPDATA%\Ultimate Arcade Online)
 QString sessionsDir();  // one folder per match game: its game.log (desync and crash reports read it)
 }  // namespace paths
 
@@ -19,6 +19,7 @@ int maxPing();
 bool strict();
 bool practiceWhileWaiting();  // no: one game at a time, the match's
 bool searchAgain();
+bool autoAccept();  // accept a found queue match at once
 int inputDelay();
 bool autoDelay();
 int gamePort();

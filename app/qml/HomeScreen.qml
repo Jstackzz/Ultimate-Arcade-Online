@@ -16,7 +16,7 @@ Item {
         {id: "arcade", label: "ARCADE", tag: "1P"},
         {id: "versus", label: "VERSUS", tag: "2P"},
         {id: "online", label: "ONLINE", tag: ""},
-        {id: "training", label: "TRAINING", tag: "SOON", locked: true},
+        {id: "training", label: "TRAINING", tag: "1P"},
         {id: "settings", label: "SETTINGS", tag: ""},
         {id: "quit", label: "QUIT", tag: ""}
     ]
@@ -36,7 +36,7 @@ Item {
         if (m.id === "settings") { app.push("settings", {}); return }
         if (m.id === "quit") { app.confirmQuit(); return }
         if (!game.ready) { app.toast(game.status); return }
-        if (m.id === "arcade" || m.id === "versus") app.startGame(game.set, m.id)
+        if (m.id === "arcade" || m.id === "versus" || m.id === "training") app.startGame(game.set, m.id)
         else if (m.id === "online") app.push("online", {game: game})
     }
     function nav(a) {
@@ -70,8 +70,8 @@ Item {
         anchors.topMargin: Theme.px(40)
         spacing: Theme.px(16)
         GoldText {
-            text: "MK"
-            pixelSize: Theme.px(46)
+            text: "ULTIMATE"
+            pixelSize: Theme.px(36)
             weight: Font.Black
             spacing: Theme.px(4)
             glow: false

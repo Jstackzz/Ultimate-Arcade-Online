@@ -1,7 +1,8 @@
 import QtQuick
 
 // One line of a settings page. kind: "choice" (left and right go through values), "slider" (0 to 100), "text"
-// (A opens the on-screen keyboard), "action" (A does it), "info" (only shows).
+// (A opens the on-screen keyboard), "action" (A does it), "info" (only shows), "binding" (a game action with the
+// controller buttons and keys that press it; A remaps).
 Item {
     id: root
     property string label
@@ -11,11 +12,19 @@ Item {
     property int amount: 0         // slider
     property string value          // text, info
     property bool current: false
+    property bool compact: false   // a shorter line
+    // binding: the labels of its controller buttons and keys, whether this player has a keyboard, and while a press
+    // is waited for, waiting and what to say
+    property var padChips: []
+    property var keyChips: []
+    property bool hasKeys: true
+    property bool waiting: false
+    property string waitText: ""
     signal changed(int delta)
     signal activated()
 
     width: parent ? parent.width : Theme.px(1100)
-    height: Theme.px(70)
+    height: Theme.px(compact ? 58 : 70)
 
     Rectangle {
         anchors.fill: parent
@@ -35,7 +44,90 @@ Item {
         font.weight: Font.DemiBold
         font.letterSpacing: Theme.px(2)
     }
+    // a controller button as the player's controller labels it (a letter or symbol in a circle for the face buttons, a
+    // box for the rest), in the colours of the prompts bar
+    component Chip: Rectangle {
+        id: chip
+        property string label
+        readonly property color tint: ({"A": "#6abf3c", "B": "#d8433a", "X": "#3b82d8", "Y": "#e0b62e",
+                                        "\u2715": "#7fa6e8", "\u25CB": "#e0625a", "\u25A1": "#d77bc4",
+                                        "\u25B3": "#4fc39a"})[label] || "#8d8378"
+        width: Math.max(height, chipText.implicitWidth + Theme.px(20))
+        height: Theme.px(36)
+        radius: label.length === 1 ? height / 2 : Theme.px(7)
+        color: "#0c0a09"
+        border.color: tint
+        border.width: Theme.px(2)
+        Text {
+            id: chipText
+            anchors.centerIn: parent
+            text: chip.label
+            color: chip.tint
+            font.family: Theme.font
+            font.weight: Font.Bold
+            font.pixelSize: Theme.px(chip.label.length === 1 ? 20 : 17)
+        }
+    }
+
+    // binding: the controller's buttons, then the keyboard's keys, in columns (SettingsScreen's header has the same)
     Row {
+        visible: root.kind === "binding" && !root.waiting
+        anchors.right: parent.right
+        anchors.rightMargin: Theme.px(26)
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: Theme.px(20)
+        Row {
+            width: Theme.px(520)
+            spacing: Theme.px(8)
+            anchors.verticalCenter: parent.verticalCenter
+            Repeater { model: root.padChips; Chip { label: modelData; anchors.verticalCenter: parent.verticalCenter } }
+            Text {
+                visible: root.padChips.length === 0
+                text: "NONE"
+                color: Theme.faint
+                font.family: Theme.font
+                font.pixelSize: Theme.px(20)
+                font.weight: Font.Bold
+                anchors.verticalCenter: parent.verticalCenter
+            }
+        }
+        Row {
+            width: Theme.px(360)
+            spacing: Theme.px(8)
+            anchors.verticalCenter: parent.verticalCenter
+            Repeater { model: root.keyChips; Chip { label: modelData; anchors.verticalCenter: parent.verticalCenter } }
+            Text {
+                visible: root.keyChips.length === 0
+                text: root.hasKeys ? "NONE" : "PLAYER 1 ONLY"
+                color: Theme.faint
+                font.family: Theme.font
+                font.pixelSize: Theme.px(20)
+                font.weight: Font.Bold
+                anchors.verticalCenter: parent.verticalCenter
+            }
+        }
+    }
+    Text {
+        visible: root.kind === "binding" && root.waiting
+        anchors.right: parent.right
+        anchors.rightMargin: Theme.px(26)
+        anchors.verticalCenter: parent.verticalCenter
+        text: root.waitText
+        color: Theme.gold
+        font.family: Theme.font
+        font.pixelSize: Theme.px(23)
+        font.weight: Font.Bold
+        font.letterSpacing: Theme.px(1)
+        SequentialAnimation on opacity {
+            running: root.waiting
+            loops: Animation.Infinite
+            NumberAnimation { to: 0.45; duration: 500 }
+            NumberAnimation { to: 1; duration: 500 }
+        }
+    }
+
+    Row {
+        visible: root.kind !== "binding"
         anchors.right: parent.right
         anchors.rightMargin: Theme.px(26)
         anchors.verticalCenter: parent.verticalCenter
@@ -75,7 +167,7 @@ Item {
             font.weight: Font.Bold
             font.letterSpacing: Theme.px(1)
             elide: Text.ElideMiddle
-            width: Math.min(implicitWidth, Theme.px(760))
+            width: Math.min(implicitWidth, Theme.px(1000))
             anchors.verticalCenter: parent.verticalCenter
         }
         Text {
@@ -92,7 +184,7 @@ Item {
             if (a === "left") { changed(-1); return true }
             if (a === "right") { changed(1); return true }
         }
-        if (a === "accept" && (kind === "text" || kind === "action" || kind === "choice")) {
+        if (a === "accept" && (kind === "text" || kind === "action" || kind === "choice" || kind === "binding")) {
             if (kind === "choice") changed(1)
             else activated()
             return true

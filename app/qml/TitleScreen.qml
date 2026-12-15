@@ -38,10 +38,10 @@ Item {
         spacing: Theme.px(6)
         GoldText {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: "MK"
-            pixelSize: Theme.px(260)
+            text: "ULTIMATE"
+            pixelSize: Theme.px(176)
             weight: Font.Black
-            spacing: Theme.px(18)
+            spacing: Theme.px(14)
         }
         GoldText {
             anchors.horizontalCenter: parent.horizontalCenter

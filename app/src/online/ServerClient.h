@@ -1,4 +1,4 @@
-// From the MK3D launcher (mk3d-rollback/launcher/src), shared with MK Arcade Online.
+// From the MK3D launcher (mk3d-rollback/launcher/src), shared with Ultimate Arcade Online.
 #pragma once
 // One TLS connection to the MK3D server (docs/PROTOCOL.md section 1): NDJSON framing, pinned
 // SHA-256 certificate fingerprint, hello/welcome, token resume, keepalive and reconnect.

@@ -1,4 +1,4 @@
-// From the MK3D launcher (mk3d-rollback/launcher/src), shared with MK Arcade Online.
+// From the MK3D launcher (mk3d-rollback/launcher/src), shared with Ultimate Arcade Online.
 #pragma once
 // A match through the server's connection, for a PC whose UDP never reaches the server (a firewall's, a VPN's or a
 // network's doing; docs/PROTOCOL.md 2.4.1): a UDP port on 127.0.0.1 stands in for the server's relay. What the game

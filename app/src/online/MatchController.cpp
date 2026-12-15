@@ -1,4 +1,4 @@
-// From the MK3D launcher (mk3d-rollback/launcher/src), shared with MK Arcade Online.
+// From the MK3D launcher (mk3d-rollback/launcher/src), shared with Ultimate Arcade Online.
 #include "MatchController.h"
 
 #include <QCoreApplication>
@@ -554,6 +554,7 @@ void MatchController::setPhase(Phase p, const QString& text) {
     if (p == Phase::Idle && solo_ && !soloFrozen_) p = Phase::Solo;  // nothing online: the single-player game's
     phase_ = p;
     phaseText_ = text;
+    if (p != Phase::Found && p != Phase::Connecting) autoAccepted_ = false;
     if (p != Phase::Searching) keepaliveTimer_.stop();
     if (tunnel_ && p != Phase::Found && p != Phase::Connecting && p != Phase::Starting && p != Phase::Playing &&
         p != Phase::Reporting && p != Phase::Finishing)
@@ -847,10 +848,11 @@ void MatchController::sendKeepaliveHello() {
                      lanEndpoint(), 2000);
 }
 
-void MatchController::cancelSearch() {
+void MatchController::cancelSearch(const QString& why) {
     const bool searching = phase_ == Phase::Searching;
+    const QString reason = why.isEmpty() ? tr("by the player") : why;
     if (phase_ == Phase::Found || phase_ == Phase::Connecting) {
-        decline();
+        decline(reason);
     } else if (searching) {
         server_->send({{QStringLiteral("type"), QStringLiteral("queue_leave")}});
         releaseUdp();
@@ -860,9 +862,9 @@ void MatchController::cancelSearch() {
     // no game is left running for it: practice it opened while it waited, the match's game (unless a lobby's Ready
     // wants it); single player, or practice the player opened before, stays
     if (practiceForSearch_ && solo_ && soloPractice_) closeSolo(tr("Search cancelled: practice closed"));
-    if (game_ && game_ != lobbyGame_ && game_->isRunning()) closeGame(tr("Search cancelled: the match's game closed"));
+    if (game_ && game_ != lobbyGame_ && game_->isRunning()) closeGame(tr("The match's game closed (search cancelled %1)").arg(reason));
     practiceForSearch_ = false;
-    if (searching) setPhase(Phase::Idle, tr("Search cancelled"));
+    if (searching) setPhase(Phase::Idle, tr("Search cancelled %1").arg(reason));
 }
 
 void MatchController::accept() {
@@ -886,12 +888,13 @@ void MatchController::accept() {
     setPhase(Phase::Connecting, tr("Accepted; waiting for the opponent..."));
 }
 
-void MatchController::decline() {
+void MatchController::decline(const QString& why) {
     if (phase_ != Phase::Found && phase_ != Phase::Connecting) return;
+    autoAccepted_ = false;
     server_->send({{QStringLiteral("type"), QStringLiteral("match_decline")}, {QStringLiteral("match"), str(found_, "match")}});
     found_ = {};
     releaseUdp();
-    setPhase(Phase::Idle, tr("Match declined"));
+    setPhase(Phase::Idle, why.isEmpty() ? tr("Match declined") : tr("Match declined (%1)").arg(why));
 }
 
 void MatchController::releaseUdp() { udp_->close(); }
@@ -915,6 +918,7 @@ void MatchController::onServerMessage(const QJsonObject& msg) {
         }
     } else if (type == QLatin1String("match_found")) {
         found_ = msg;
+        autoAccepted_ = false;
         go_ = {};
         closeTunnel();
         if (msg.contains(QStringLiteral("connection"))) log(tr("Opponent's connection: %1").arg(connectionText(msg)));
@@ -941,6 +945,13 @@ void MatchController::onServerMessage(const QJsonObject& msg) {
             if (msg.value(QStringLiteral("accept_required")).toBool()) {
                 setPhase(Phase::Found, tr("Match found"));
                 emit matchFound(msg);
+                // Settings, Accept matches automatically: the answer goes out now, not after the player's
+                // reaction (a match nobody answers in time falls through and keeps the two apart for a while)
+                if (cfg::autoAccept() && phase_ == Phase::Found && str(found_, "match") == match) {
+                    log(tr("Accepting the match automatically"));
+                    autoAccepted_ = true;  // before accept(): its phase change is told to the screens
+                    accept();
+                }
             } else {
                 setPhase(Phase::Connecting, msg.contains(QStringLiteral("series"))
                                                 ? tr("Next match: connecting to %1...").arg(opponentName())
@@ -1428,7 +1439,7 @@ void MatchController::onGameExited() {
     switch (phase_) {
     case Phase::Searching:
         log(tr("The game closed; leaving the queue."));
-        cancelSearch();
+        cancelSearch(tr("because the game closed"));
         break;
     case Phase::Found:
     case Phase::Connecting:
@@ -1799,7 +1810,7 @@ void MatchController::shutdown() {
     stopHashingGameFiles();
     prepQueue_.clear();  // a game being prepared stops with the rest, and the next start carries on
     stopLocalTest();
-    if (phase_ == Phase::Searching) cancelSearch();
+    if (phase_ == Phase::Searching) cancelSearch(tr("because the app is closing"));
     thawSolo();  // frozen games would not see their quit
     thawGame();
     // guarded: an exit handler run by the wait below may delete its game (single player's does)

@@ -1,5 +1,5 @@
-MK Arcade Online @VERSION@
-==========================
+Ultimate Arcade Online @VERSION@
+================================
 
 The arcade Mortal Kombat games (Mortal Kombat, Mortal Kombat II, Mortal Kombat 3, Ultimate Mortal Kombat 3) in one
 app, played with a controller or the keyboard: Arcade, Versus, and online with rollback netcode (Ranked, Kasual,
@@ -13,7 +13,7 @@ GETTING STARTED
 2. Put your own ROM sets in the "roms" folder:  mk.zip  mk2.zip  mk3.zip  umk3.zip
    (MAME or FBNeo sets). The games are not included. Already have them somewhere else? Point the app at that folder
    in SETTINGS, LIBRARY.
-3. Double-click MKArcade.exe.
+3. Double-click UltimateArcade.exe.
 
 Nothing else needs installing: everything the app needs is in this folder.
 
@@ -21,7 +21,8 @@ The first time, Windows may say "Windows protected your PC". The app is not sign
 all that message means: click "More info", then "Run anyway". (On Windows 11 with Smart App Control turned on, Windows
 blocks apps that are not signed and gives no "Run anyway".)
 
-The first time you play online, Windows Firewall asks about MKArcade: click "Allow", or online matches may not connect.
+The first time you play online, Windows Firewall asks about UltimateArcade: click "Allow", or online matches may not
+connect.
 
 
 CONTROLS
@@ -33,15 +34,34 @@ CONTROLS
   Low punch           A / Cross                  J
   High kick           Y / Triangle               O
   Low kick            B / Circle                 L
-  Block               LB or RB                   I or Space
-  Run (MK3, UMK3)     LT or RT                   K
+  Block               LT or RT (hold)            I or Space
+  Run (MK3, UMK3)     LB or RB                   K
+                      (MK1 and MK2 have no run: there LB and RB block too)
   Coin and start      START                      Enter
   Pause               BACK / VIEW                Esc
 
 In the menus: d-pad or arrows to move, A or Enter to choose, B or Esc to go back, LB / RB (Q / E) to change game or
-tab, Y (Tab) for settings. F11 switches between full screen and a window.
+tab, Y (Tab) for settings.
+
+Settings, CONTROLS changes the buttons, for each player: choose an action, press A, then the button or key you want
+for it (one already in use trades places). RESET TO DEFAULTS brings back the table above.
+
+The menus (the launcher) open in a window, where it was last time. A game opens in its own window, full screen on the
+launcher's monitor, and has its own taskbar entry: Alt+Tab goes back to the launcher while the game runs, to see who is
+online and so on. A game you play alone (Arcade, Versus, Training) pauses when you leave its window; an online match
+cannot, so it keeps running. Closing the game's window quits a game you play alone to the menu; in an online match
+it opens the pause menu, where you can leave. When the game is over its window closes and the launcher comes forward.
+Settings, DISPLAY changes the launcher (Menus) and the game (Games) between full screen and a window, and F11 switches
+the window you are in. A game in a window remembers its own place.
 
 Local play: ARCADE for one player, VERSUS for two controllers. START puts in the credits and joins.
+
+TRAINING: you against a dummy, with health refilled and the round clock held. The pause menu sets what the dummy
+does (stand, crouch, jump, block, a second controller, or play back what you recorded), switches sides, and goes back
+to the fighter select.
+
+UPDATES: when a newer version is out, the app offers it as it starts. A updates (it downloads, replaces its own files
+and starts again; your roms folder, settings and sign-in stay), B is later.
 
 
 ONLINE
@@ -59,6 +79,15 @@ on their router).
   Kasual           anyone, with rematches.
   Lobbies          a room with a 5-letter code (and a password if you want one), with chat.
   Online Practice  a private room for you and a friend, joined by its code: fight as long as you like.
+  Tournaments      8 or 16 players, single or double elimination, the bracket live. READY plays your match.
+  King of the Hill a lobby where the winner stays on and the next in line plays; the line watches.
+  Players online   who is on in each game, what they are doing, and the game's chat. A lobby's host can invite them.
+
+Ranked and Kasual accept a match by themselves when one is found (Settings, ONLINE, "Accept matches automatically").
+To decline one, hold B for a second.
+
+To watch a match, press A on a lobby that is full or playing (or WATCH in a tournament): it plays in the game window,
+from the start, catching up first if it began a while ago. The pause menu stops watching.
 
 Each player picks their fighter on the game's select screen with their own controller.
 
@@ -69,12 +98,12 @@ opponents" (matches then go through the server).
 WHERE THINGS ARE
 ----------------
 
-Your settings, your sign-in and the games' saved settings: %APPDATA%\MK Arcade Online
+Your settings, your sign-in and the games' saved settings: %APPDATA%\Ultimate Arcade Online
 To start over, close the app and delete that folder.
 
 
 LICENSES
 --------
 
-See THIRD-PARTY.txt and the licenses folder. The emulation core (mka_fbneo.dll) is FinalBurn Neo's, under its
+See THIRD-PARTY.txt and the licenses folder. The emulation core (arcade_fbneo.dll) is FinalBurn Neo's, under its
 non-commercial license: this app is free, and may not be sold.

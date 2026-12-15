@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-  Makes the players' zip, dist\MK-Arcade-Online-<version>-windows.zip: unzip it, put the ROM sets in its roms folder,
-  double-click MKArcade.exe. It holds the app, the emulation core, the Qt runtime windeployqt put beside the app, the
+  Makes the players' zip, dist\Ultimate-Arcade-Online-<version>-windows.zip: unzip it, put the ROM sets in its roms folder,
+  double-click UltimateArcade.exe. It holds the app, the emulation core, the Qt runtime windeployqt put beside the app, the
   Visual C++ runtime (so nothing needs installing), an empty roms folder, the players' readme and the licenses.
   Nothing from the build folder but those, and never its qt.conf (that one points Qt at this PC's own folders).
   Run tools\build.cmd first.
@@ -11,26 +11,26 @@
 #>
 param(
     [string]$Config = 'Release',
-    [switch]$KeepFolder  # keep dist\MK-Arcade-Online-<version> beside the zip (by default only the zip stays)
+    [switch]$KeepFolder  # keep dist\Ultimate-Arcade-Online-<version> beside the zip (by default only the zip stays)
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $app = Join-Path $root "build\$Config\app"
-if (-not (Test-Path (Join-Path $app 'MKArcade.exe'))) { throw "no $app\MKArcade.exe: run tools\build.cmd first" }
+if (-not (Test-Path (Join-Path $app 'UltimateArcade.exe'))) { throw "no $app\UltimateArcade.exe: run tools\build.cmd first" }
 $m = Select-String -Path (Join-Path $root 'CMakeLists.txt') -Pattern 'project\(\S+ VERSION ([0-9.]+)'
 if (-not $m) { throw 'no project version in CMakeLists.txt' }
 $version = $m.Matches[0].Groups[1].Value
-$name = "MK-Arcade-Online-$version"
+$name = "Ultimate-Arcade-Online-$version"
 $dist = Join-Path $root 'dist'
 $stage = Join-Path $dist $name
 $zip = Join-Path $dist "$name-windows.zip"
 
-# the folder this script fills (only ever its own: dist\MK-Arcade-Online-<version>)
+# the folder this script fills (only ever its own: dist\Ultimate-Arcade-Online-<version>)
 if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
 # the app and the core, and the Qt runtime: its DLLs, the plugins the app loads and the QML modules it imports
-Copy-Item (Join-Path $app 'MKArcade.exe'), (Join-Path $app 'mka_fbneo.dll') $stage
+Copy-Item (Join-Path $app 'UltimateArcade.exe'), (Join-Path $app 'arcade_fbneo.dll') $stage
 Get-ChildItem $app -Filter 'Qt6*.dll' | Copy-Item -Destination $stage
 foreach ($dir in 'generic', 'iconengines', 'imageformats', 'networkinformation', 'platforms', 'tls', 'qml') {
     if (-not (Test-Path (Join-Path $app $dir))) { throw "no $dir beside the app: run tools\build.cmd (windeployqt) again" }

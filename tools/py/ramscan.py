@@ -125,7 +125,7 @@ def counters(samples, max_value=3, min_final=2, reset=False):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--core", default=os.path.join(os.path.dirname(__file__), "..", "..", "build", "Release", "core",
-                                                   "mka_fbneo.dll"))
+                                                   "arcade_fbneo.dll"))
     ap.add_argument("--roms", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--boot", type=int, default=1700)

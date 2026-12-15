@@ -33,6 +33,7 @@ int maxPing() { return S()->maxPing(); }
 bool strict() { return false; }
 bool practiceWhileWaiting() { return false; }
 bool searchAgain() { return S()->searchAgain(); }
+bool autoAccept() { return S()->autoAccept(); }
 int inputDelay() { return qBound(0, S()->inputDelay(), 4); }
 bool autoDelay() { return true; }
 int gamePort() { return S()->netPort(); }

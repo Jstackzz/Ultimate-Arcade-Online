@@ -1,9 +1,12 @@
 #include "InputHub.h"
 
 #include "EmuCore.h"
+#include "Settings.h"
 
 #include <QDateTime>
 #include <QDebug>
+
+#include <algorithm>
 
 #include <SDL3/SDL.h>
 
@@ -11,9 +14,13 @@ namespace {
 
 qint64 NowMs() { return QDateTime::currentMSecsSinceEpoch(); }
 
-// the arcade layout on a controller, as the MK console games had it: the face buttons are the four attacks (west
-// high punch, south low punch, north high kick, east low kick), the shoulders block, the triggers run
-uint16_t PadBits(SDL_Gamepad* g)
+// what a controller gives the games under one player's controls (Controls.h; by default the arcade layout: the face
+// buttons are the four attacks, west high punch, south low punch, north high kick, east low kick, the triggers block
+// and the shoulders run (MK3, UMK3)). The directions are always the d-pad and the left stick. A trigger gives its
+// action for as long as it is held: pressed past a third of its travel, let go below a fifth, so a finger resting
+// near the point can't flicker. That is kept for each action a trigger is on (triggerHeld has those actions' bits),
+// over both triggers when an action has both
+uint16_t PadBits(SDL_Gamepad* g, const controls::Player& c, uint16_t& triggerHeld)
 {
     uint16_t b = 0;
     auto btn = [&](SDL_GamepadButton x) { return SDL_GetGamepadButton(g, x); };
@@ -36,42 +43,27 @@ uint16_t PadBits(SDL_Gamepad* g)
         b |= pad::Up;
     if (ly > dead)
         b |= pad::Down;
-    if (btn(SDL_GAMEPAD_BUTTON_WEST))
-        b |= pad::HighPunch;
-    if (btn(SDL_GAMEPAD_BUTTON_SOUTH))
-        b |= pad::LowPunch;
-    if (btn(SDL_GAMEPAD_BUTTON_NORTH))
-        b |= pad::HighKick;
-    if (btn(SDL_GAMEPAD_BUTTON_EAST))
-        b |= pad::LowKick;
-    if (btn(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) || btn(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER))
-        b |= pad::Block;
-    if (SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 12000 ||
-        SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 12000)
-        b |= pad::Run;
-    if (btn(SDL_GAMEPAD_BUTTON_START))
-        b |= pad::Start;
-    return b;
-}
-
-// player 1's keyboard: arrows or WASD, the arcade panel's two rows on U I O / J K L (high punch, block, high kick /
-// low punch, run, low kick), Enter for start
-uint16_t KeyBit(int key)
-{
-    switch (key) {
-    case Qt::Key_Up: case Qt::Key_W: return pad::Up;
-    case Qt::Key_Down: case Qt::Key_S: return pad::Down;
-    case Qt::Key_Left: case Qt::Key_A: return pad::Left;
-    case Qt::Key_Right: case Qt::Key_D: return pad::Right;
-    case Qt::Key_U: return pad::HighPunch;
-    case Qt::Key_I: case Qt::Key_Space: return pad::Block;
-    case Qt::Key_O: return pad::HighKick;
-    case Qt::Key_J: return pad::LowPunch;
-    case Qt::Key_K: return pad::Run;
-    case Qt::Key_L: return pad::LowKick;
-    case Qt::Key_Return: case Qt::Key_Enter: return pad::Start;
-    default: return 0;
+    const int left = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
+    const int right = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+    for (int a = 0; a < controls::kActions; a++) {
+        const uint32_t in = c.pad[a];
+        const uint16_t bit = controls::ActionBit(a);
+        bool down = false;
+        for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT && !down; i++)
+            down = (in & (1u << i)) && btn(SDL_GamepadButton(i));
+        const bool leftOn = in & (1u << controls::kLeftTrigger), rightOn = in & (1u << controls::kRightTrigger);
+        if (leftOn || rightOn) {
+            const int trigger = std::max(leftOn ? left : 0, rightOn ? right : 0);
+            const bool held = trigger > ((triggerHeld & bit) ? 6500 : 11000);
+            triggerHeld = held ? uint16_t(triggerHeld | bit) : uint16_t(triggerHeld & ~bit);
+            down = down || held;
+        } else {
+            triggerHeld &= ~bit;
+        }
+        if (down)
+            b |= bit;
     }
+    return b;
 }
 
 }  // namespace
@@ -82,6 +74,8 @@ InputHub::InputHub(QObject* parent) : QObject(parent)
     ok_ = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     if (!ok_)
         qWarning() << "SDL gamepads:" << SDL_GetError();
+    for (int p = 0; p < 2; p++)
+        controls_[p] = Settings::instance() ? Settings::instance()->playerControls(p) : controls::Defaults(p);
     connect(&timer_, &QTimer::timeout, this, &InputHub::poll);
     timer_.setTimerType(Qt::PreciseTimer);
     timer_.start(2);
@@ -112,6 +106,7 @@ void InputHub::openPad(uint32_t id)
     p.type = int(SDL_GetGamepadType(g));
     open_.push_back(p);
     emit padsChanged();
+    emit bindingsChanged();  // their labels are the controllers'
 }
 
 void InputHub::closePad(uint32_t id)
@@ -121,6 +116,7 @@ void InputHub::closePad(uint32_t id)
             SDL_CloseGamepad(it->pad);
             open_.erase(it);
             emit padsChanged();
+            emit bindingsChanged();
             return;
         }
     }
@@ -157,17 +153,33 @@ void InputHub::setGameMode(bool on)
 {
     if (gameMode_ == on)
         return;
+    if (on)
+        stopListening();
     gameMode_ = on;
     heldNav_.clear();
     keyboard_ = 0;
+    keysDown_.clear();
+    // a button held as the game takes the controllers (the A or B that closed the pause menu) stays out of the game
+    // until it is let go: on a select screen one frame of it picked the fighter under the cursor. The stick is free
+    constexpr uint16_t kStick = pad::Up | pad::Down | pad::Left | pad::Right;
+    for (size_t i = 0; i < 2; i++)
+        latched_[i] = on && i < open_.size() ? uint16_t(PadBits(open_[i].pad, controls_[i], open_[i].triggerHeld) & ~kStick) : 0;
+    updatePads();
     emit gameModeChanged();
 }
 
 void InputHub::navPress(const QString& action)
 {
-    if (gameMode_)
+    if (gameMode_ || listen_.active)
         return;
+    if (action == QLatin1String("back")) {
+        const qint64 now = NowMs();
+        backRepeat_ = backDown_ && now - backAt_ < 1500;
+        backDown_ = true;
+        backAt_ = now;
+    }
     emit nav(action);
+    backRepeat_ = false;
 }
 
 void InputHub::rumble(int player, int ms)
@@ -176,27 +188,55 @@ void InputHub::rumble(int player, int ms)
         SDL_RumbleGamepad(open_[player].pad, 0x6000, 0x9000, Uint32(ms));
 }
 
+uint16_t InputHub::keyBits(int key) const
+{
+    // the arrows and WASD are the directions, the rest is player 1's controls (the keypad's Enter is Enter)
+    if (const uint16_t d = controls::KeyDirection(key))
+        return d;
+    const int k = key == Qt::Key_Enter ? int(Qt::Key_Return) : key;
+    uint16_t b = 0;
+    for (int a = 0; a < controls::kActions; a++)
+        if (controls_[0].keys[a].contains(k))
+            b |= controls::ActionBit(a);
+    return b;
+}
+
 bool InputHub::keyEvent(int key, bool pressed, bool autoRepeat)
 {
+    if (listen_.active) {  // the next key is for the action being remapped
+        if (pressed && !autoRepeat)
+            heardKey(key);
+        return true;
+    }
     if (gameMode_) {
         if (key == Qt::Key_Escape) {
             if (pressed && !autoRepeat)
                 emit pauseRequested();
             return true;
         }
-        const uint16_t bit = KeyBit(key);
-        if (!bit)
+        if (!keyBits(key))
             return false;
-        if (pressed)
-            keyboard_ |= bit;
-        else
-            keyboard_ &= ~bit;
+        // a key held as the game took over (Enter, Space) is the game's once pressed again; a repeat is the same press
+        if (pressed && !autoRepeat) {
+            if (!keysDown_.contains(key))
+                keysDown_ << key;
+        } else if (!pressed) {
+            keysDown_.removeAll(key);
+        }
+        keyboard_ = 0;
+        for (int k : keysDown_)
+            keyboard_ |= keyBits(k);
         updatePads();
         return true;
     }
-    if (!pressed)
-        return false;
     QString a;
+    if (!pressed) {  // only the key that goes "back" matters let go
+        if (key == Qt::Key_Escape || key == Qt::Key_Backspace || key == Qt::Key_K) {
+            backDown_ = false;
+            emit navReleased(QStringLiteral("back"));
+        }
+        return false;
+    }
     switch (key) {
     case Qt::Key_Up: case Qt::Key_W: a = QStringLiteral("up"); break;
     case Qt::Key_Down: case Qt::Key_S: a = QStringLiteral("down"); break;
@@ -216,8 +256,13 @@ bool InputHub::keyEvent(int key, bool pressed, bool autoRepeat)
 void InputHub::updatePads()
 {
     uint16_t p[2] = {keyboard_, 0};
-    for (size_t i = 0; i < open_.size() && i < 2; i++)
-        p[i] |= PadBits(open_[i].pad);
+    for (size_t i = 0; i < open_.size() && i < 2; i++) {
+        const uint16_t b = PadBits(open_[i].pad, controls_[i], open_[i].triggerHeld);
+        latched_[i] &= b;  // let go: the game's again
+        p[i] |= uint16_t(b & ~latched_[i]);
+    }
+    if (!gameMode_)
+        p[0] = p[1] = 0;  // the menus have the controllers (an online game runs on under its pause menu)
     pads_[0].store(p[0]);
     pads_[1].store(p[1]);
 }
@@ -236,6 +281,10 @@ void InputHub::poll()
             closePad(e.gdevice.which);
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
+            if (listen_.active) {  // nothing steers the menus while a press is waited for
+                heardButton(padIndex(e.gbutton.which), e.gbutton.button, true);
+                break;
+            }
             if (gameMode_) {
                 if (e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK || e.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE)
                     emit pauseRequested();
@@ -266,7 +315,13 @@ void InputHub::poll()
             break;
         }
         case SDL_EVENT_GAMEPAD_BUTTON_UP:
+            if (e.gbutton.button == SDL_GAMEPAD_BUTTON_EAST || e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK) {
+                backDown_ = false;
+                emit navReleased(QStringLiteral("back"));
+            }
             heldNav_.clear();
+            if (listen_.active)
+                heardButton(padIndex(e.gbutton.which), e.gbutton.button, false);
             break;
         default:
             break;
@@ -274,8 +329,10 @@ void InputHub::poll()
     }
 
     updatePads();
+    if (listen_.active)
+        pollListening();
 
-    if (gameMode_ || open_.empty())
+    if (gameMode_ || open_.empty() || listen_.active)
         return;
     // the first controller's left stick steers the menus too, with the same repeat as a held d-pad
     const int lx = SDL_GetGamepadAxis(open_.front().pad, SDL_GAMEPAD_AXIS_LEFTX);
@@ -302,4 +359,217 @@ void InputHub::poll()
             navPress(heldNav_);
         }
     }
+}
+
+int InputHub::padIndex(uint32_t id) const
+{
+    for (size_t i = 0; i < open_.size(); i++)
+        if (open_[i].id == id)
+            return int(i);
+    return -1;
+}
+
+// the controller a player's presses come from: theirs, or for player 2 with only one controller on the PC, that one
+int InputHub::listenPad(int player) const
+{
+    if (player >= 0 && player < int(open_.size()))
+        return player;
+    return player == 1 && open_.size() == 1 ? 0 : -1;
+}
+
+SDL_Gamepad* InputHub::labelPad(int player) const
+{
+    const int i = listenPad(player);
+    return i >= 0 ? open_[i].pad : open_.empty() ? nullptr : open_.front().pad;
+}
+
+QVariantList InputHub::bindings() const
+{
+    QVariantList players;
+    for (int p = 0; p < 2; p++) {
+        QVariantList actions;
+        for (int a = 0; a < controls::kActions; a++) {
+            QStringList pads, keys;
+            for (int in = 0; in < controls::kInputs; in++)
+                if (controls_[p].pad[a] & (1u << in))
+                    pads << controls::InputLabel(in, labelPad(p));
+            if (p == 0)
+                for (int k : controls_[p].keys[a])
+                    keys << controls::KeyLabel(k);
+            actions << QVariantMap{{QStringLiteral("name"), controls::ActionName(a)},
+                                   {QStringLiteral("pad"), pads},
+                                   {QStringLiteral("keys"), keys}};
+        }
+        players << QVariant(actions);
+    }
+    return players;
+}
+
+void InputHub::saveControls(int player)
+{
+    if (Settings* s = Settings::instance())
+        s->setPlayerControls(player, controls_[player]);
+    for (auto& p : open_)
+        p.triggerHeld = 0;
+    emit bindingsChanged();
+}
+
+void InputHub::resetBindings(int player)
+{
+    if (player < 0 || player > 1)
+        return;
+    controls_[player] = controls::Defaults(player);
+    saveControls(player);
+}
+
+bool InputHub::listen(int player, int action)
+{
+    if (player < 0 || player > 1 || action < 0 || action >= controls::kActions || gameMode_)
+        return false;
+    if (player == 1 && listenPad(1) < 0) {
+        note(QStringLiteral("Player 2 needs a controller to press"));
+        return false;
+    }
+    listen_ = Listen();
+    listen_.active = true;
+    listen_.player = player;
+    listen_.action = action;
+    listen_.until = NowMs() + kListenMs;
+    // triggers already down when it starts are not the press
+    for (auto& p : open_) {
+        p.triggerDown[0] = SDL_GetGamepadAxis(p.pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 6500;
+        p.triggerDown[1] = SDL_GetGamepadAxis(p.pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 6500;
+    }
+    heldNav_.clear();
+    emit listeningChanged();
+    return true;
+}
+
+void InputHub::stopListening()
+{
+    if (listen_.active)
+        endListening(QString());
+}
+
+void InputHub::note(const QString& why)
+{
+    listen_.note = why;
+    if (listen_.active)
+        listen_.until = NowMs() + kListenMs;
+    emit listeningChanged();
+}
+
+void InputHub::endListening(const QString& result)
+{
+    listen_ = Listen();
+    emit listeningChanged();
+    emit listened(result);
+}
+
+// a press on controller index (a button, or a trigger as controls:: kLeftTrigger or kRightTrigger); B (east) is
+// the cancel button and also an input, so a tap cancels and holding it for 0.8 s gives it to the action
+void InputHub::heardButton(int index, int button, bool down)
+{
+    if (index < 0)
+        return;
+    const bool mine = index == listenPad(listen_.player);
+    if (button == SDL_GAMEPAD_BUTTON_BACK && down) {
+        endListening(QString());
+        return;
+    }
+    if (button == SDL_GAMEPAD_BUTTON_EAST) {
+        if (down && !mine) {
+            endListening(QString());
+        } else if (down) {
+            listen_.eastAt = NowMs();
+            listen_.eastPad = index;
+            listen_.until = listen_.eastAt + kListenMs;
+        } else if (listen_.eastAt && index == listen_.eastPad) {  // let go before it counted
+            endListening(QString());
+        }
+        return;
+    }
+    if (down && mine)
+        heardPad(button);
+}
+
+void InputHub::pollListening()
+{
+    const qint64 now = NowMs();
+    if (listen_.eastAt) {
+        listen_.until = now + kListenMs;
+        if (now - listen_.eastAt >= 800) {
+            const int i = listen_.eastPad;
+            listen_.eastAt = 0;
+            if (i >= 0 && i < int(open_.size()) && SDL_GetGamepadButton(open_[i].pad, SDL_GAMEPAD_BUTTON_EAST))
+                heardPad(SDL_GAMEPAD_BUTTON_EAST);
+            if (!listen_.active)
+                return;
+        }
+    }
+    if (now > listen_.until) {
+        endListening(QString());
+        return;
+    }
+    // the triggers, as buttons (pressed past a third of their travel, let go below a fifth)
+    const int mine = listenPad(listen_.player);
+    for (int i = 0; i < int(open_.size()); i++) {
+        Pad& p = open_[i];
+        const SDL_GamepadAxis axes[2] = {SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER};
+        for (int t = 0; t < 2; t++) {
+            const int v = SDL_GetGamepadAxis(p.pad, axes[t]);
+            const bool was = p.triggerDown[t];
+            p.triggerDown[t] = v > (was ? 6500 : 11000);
+            if (p.triggerDown[t] && !was && i == mine) {
+                heardPad(t == 0 ? controls::kLeftTrigger : controls::kRightTrigger);
+                if (!listen_.active)
+                    return;
+            }
+        }
+    }
+}
+
+void InputHub::heardPad(int input)
+{
+    const int p = listen_.player, a = listen_.action;
+    if (input == SDL_GAMEPAD_BUTTON_GUIDE) {
+        note(QStringLiteral("The Guide button pauses the game"));
+        return;
+    }
+    if (!controls::Bindable(input)) {
+        note(QStringLiteral("The D-pad moves, as the left stick does"));
+        return;
+    }
+    const QString mine = controls::InputLabel(input, labelPad(p));
+    const int from = controls::BindPad(controls_[p], a, input);
+    saveControls(p);
+    endListening(controls::ActionName(a) + QStringLiteral(": ") + mine +
+                 (from >= 0 ? QStringLiteral(" (swapped with ") + controls::ActionName(from) + ')' : QString()));
+}
+
+void InputHub::heardKey(int key)
+{
+    if (key == Qt::Key_Escape) {
+        endListening(QString());
+        return;
+    }
+    const int p = listen_.player, a = listen_.action;
+    if (p != 0) {
+        note(QStringLiteral("The keyboard is player 1's; press a button on the controller"));
+        return;
+    }
+    if (key == Qt::Key_Enter)
+        key = Qt::Key_Return;  // the keypad's Enter reads as Enter in the games
+    if (controls::KeyDirection(key)) {
+        note(QStringLiteral("The arrows and WASD always move"));
+        return;
+    }
+    if (!controls::BindableKey(key)) {
+        note(QStringLiteral("That key can't be used"));
+        return;
+    }
+    const int from = controls::BindKey(controls_[p], a, key);
+    saveControls(p);
+    endListening(controls::ActionName(a) + QStringLiteral(": ") + controls::KeyLabel(key) +
+                 (from >= 0 ? QStringLiteral(" (swapped with ") + controls::ActionName(from) + ')' : QString()));
 }

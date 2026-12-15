@@ -1,13 +1,20 @@
 #pragma once
-// The player's settings (an INI file in %APPDATA%\MK Arcade Online) and the folders the app keeps its data in.
+// The player's settings (an INI file in %APPDATA%\Ultimate Arcade Online) and the folders the app keeps its data in.
+#include "Controls.h"
+
 #include <QObject>
+#include <QRect>
 #include <QSettings>
+#include <QSize>
 #include <QString>
+
+class QWindow;
 
 class Settings : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString romDir READ romDir WRITE setRomDir NOTIFY changed)
-    Q_PROPERTY(bool fullscreen READ fullscreen WRITE setFullscreen NOTIFY changed)
+    Q_PROPERTY(bool menusFullscreen READ menusFullscreen WRITE setMenusFullscreen NOTIFY changed)
+    Q_PROPERTY(bool gamesFullscreen READ gamesFullscreen WRITE setGamesFullscreen NOTIFY changed)
     Q_PROPERTY(bool smooth READ smooth WRITE setSmooth NOTIFY changed)
     Q_PROPERTY(QString scaleMode READ scaleMode WRITE setScaleMode NOTIFY changed)  // fit, stretch, pixel
     Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY changed)
@@ -20,6 +27,7 @@ class Settings : public QObject {
     Q_PROPERTY(QString region READ region WRITE setRegion NOTIFY changed)
     Q_PROPERTY(int maxPing READ maxPing WRITE setMaxPing NOTIFY changed)
     Q_PROPERTY(bool searchAgain READ searchAgain WRITE setSearchAgain NOTIFY changed)
+    Q_PROPERTY(bool autoAccept READ autoAccept WRITE setAutoAccept NOTIFY changed)
     Q_PROPERTY(bool hideIp READ hideIp WRITE setHideIp NOTIFY changed)
     Q_PROPERTY(QString dataDir READ dataDir CONSTANT)
 
@@ -31,9 +39,28 @@ public:
     void setRomDir(const QString& v) { put("library/rom_dir", v); }
     // tests: a ROM folder for this run only, the settings file untouched
     void overrideRomDir(const QString& v) { romOverride_ = v; }
-    bool fullscreen() const { return !windowedOverride_ && s_.value("display/fullscreen", true).toBool(); }
+    // the menus in a window (the default: a launcher, as MK3D's) or full screen, and the games full screen (the
+    // default) or in that window. New keys: the old display/fullscreen, true for everyone, is not carried over
+    bool menusFullscreen() const { return !windowedOverride_ && s_.value("display/menus_fullscreen", false).toBool(); }
+    void setMenusFullscreen(bool v) { put("display/menus_fullscreen", v); }
+    bool gamesFullscreen() const { return !windowedOverride_ && s_.value("display/games_fullscreen", true).toBool(); }
+    void setGamesFullscreen(bool v) { put("display/games_fullscreen", v); }
+    // tests (--shot): the menus and the games in a window, and the player's window place left as it is
     void overrideFullscreen(bool on) { windowedOverride_ = !on; }
-    void setFullscreen(bool v) { put("display/fullscreen", v); }
+    // the menus' window: where it opens (its place and size from last time while that is on a screen, else centred
+    // on the main screen, at first about 3/4 of it), whether it was maximized, and keeping both for the next run
+    // (its place and size as a plain window: an empty rect keeps the last one)
+    Q_INVOKABLE QRect windowPlace(int minWidth, int minHeight) const;
+    Q_INVOKABLE bool windowMaximized() const
+    {
+        return !windowedOverride_ && s_.value("display/window_maximized", false).toBool();
+    }
+    Q_INVOKABLE void keepWindow(const QRectF& normal, bool maximized);
+    // the game's own window, when games are in a window: its place is kept apart from the menus' (display/game_window),
+    // and it opens on the same screen as `beside`, the menus' window, when it has no place of its own yet
+    Q_INVOKABLE QRect gameWindowPlace(int minWidth, int minHeight, QObject* beside) const;
+    Q_INVOKABLE void keepGameWindow(const QRectF& normal);
+    void overrideGameSize(const QSize& v) { gameSizeOverride_ = v; }  // tests (--shot --size)
     bool smooth() const { return s_.value("display/smooth", false).toBool(); }
     void setSmooth(bool v) { put("display/smooth", v); }
     QString scaleMode() const { return s_.value("display/scale", "fit").toString(); }
@@ -42,6 +69,14 @@ public:
     void setVolume(int v) { put("sound/volume", qBound(0, v, 100)); }
     int menuVolume() const { return s_.value("sound/menu_volume", 35).toInt(); }
     void setMenuVolume(int v) { put("sound/menu_volume", qBound(0, v, 100)); }
+    // what a player's buttons and keys do in the games, [controls] (Controls.h). InputHub keeps them and says when
+    // they change, so not through put() and changed()
+    controls::Player playerControls(int player) const { return controls::Load(s_, player); }
+    void setPlayerControls(int player, const controls::Player& p)
+    {
+        controls::Save(s_, player, p);
+        s_.sync();
+    }
     QString playerName() const;
     void setPlayerName(const QString& v) { put("online/name", v.left(16)); }
     QString savedName() const { return s_.value("online/name").toString(); }  // empty before a first sign-in
@@ -74,6 +109,9 @@ public:
     void setMaxPing(int v) { put("online/max_ping", qMax(0, v)); }
     bool searchAgain() const { return s_.value("online/search_again", true).toBool(); }
     void setSearchAgain(bool v) { put("online/search_again", v); }
+    // a Ranked or Kasual match found is accepted at once (declining it takes B held for a second)
+    bool autoAccept() const { return s_.value("online/auto_accept", true).toBool(); }
+    void setAutoAccept(bool v) { put("online/auto_accept", v); }
     bool hideIp() const { return s_.value("online/hide_ip", false).toBool(); }
     void setHideIp(bool v) { put("online/hide_ip", v); }
     // "remember me": the server's login token (30 days from its last use), empty when none
@@ -89,6 +127,10 @@ public:
     QString lastPeer() const { return s_.value("online/last_peer", "").toString(); }
     void setLastPeer(const QString& v) { put("online/last_peer", v); }
 
+    // options their owner keeps by key (Training's, in [training])
+    QVariant value(const QString& key, const QVariant& fallback) const { return s_.value(key, fallback); }
+    void setValue(const QString& key, const QVariant& v) { put(key, v); }
+
     QString dataDir() const { return dataDir_; }
     QString nvramDir() const { return dataDir_ + "/nvram"; }
     QString supportDir() const { return dataDir_ + "/support"; }
@@ -99,10 +141,12 @@ signals:
     void changed();
 
 private:
+    QRect placeFrom(const QString& key, int minWidth, int minHeight, const QWindow* beside) const;
     void put(const QString& key, const QVariant& v);
     QString dataDir_;
     QString romOverride_;
     bool windowedOverride_ = false;
+    QSize gameSizeOverride_;
     bool loopback_ = false;
     QString serverOverride_, fingerprintOverride_;
     int portOverride_ = 0;

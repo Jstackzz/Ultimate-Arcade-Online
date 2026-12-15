@@ -1,7 +1,7 @@
-# mka_fbneo.dll: FBNeo's emulation core with only the Midway TMS34010 drivers (Y-Unit, T-Unit, Wolf Unit), its
-# headless front end, and core/src/mka_core.cpp (in-memory machine states for rollback). Everything in this DLL is
-# subject to the FB Neo license (external/FBNeo/src/license.txt): non-commercial, sources of changes public.
-# The host (MKArcade.exe) only loads it, so the host's own code stays MIT.
+# arcade_fbneo.dll (the target keeps its first name, mka_fbneo): FBNeo's emulation core with only the Midway TMS34010
+# drivers (Y-Unit, T-Unit, Wolf Unit), its headless front end, and core/src/mka_core.cpp (in-memory machine states for
+# rollback). Everything in this DLL is subject to the FB Neo license (external/FBNeo/src/license.txt): non-commercial,
+# sources of changes public. The host (UltimateArcade.exe) only loads it, so the host's own code stays MIT.
 cmake_minimum_required(VERSION 3.24)
 project(mka_core C CXX)
 
@@ -57,8 +57,10 @@ set(CPU_SRC tms34/tms34010.cpp tms34_intf.cpp adsp2100/adsp2100.cpp adsp2100_int
 list(TRANSFORM CPU_SRC PREPEND "${FB}/cpu/")
 
 # ide.cpp (and burn_hdd.cpp, which needs libchdr) serve only Killer Instinct's hard disk, not built here
-set(MIDWAY_SRC dcs2k.cpp midtunit.cpp midwayic.cpp midwunit.cpp narc_sound.cpp williams_adpcm.cpp yawdim_sound.cpp)
+set(MIDWAY_SRC dcs2k.cpp midwayic.cpp midwunit.cpp narc_sound.cpp williams_adpcm.cpp yawdim_sound.cpp)
 list(TRANSFORM MIDWAY_SRC PREPEND "${FB}/burn/drv/midway/")
+# midtunit.cpp (the T-Unit: MK1 and MK2) is compiled from a patched copy, see mka_patched_copy below
+list(APPEND MIDWAY_SRC "${CMAKE_CURRENT_BINARY_DIR}/shadow/midtunit.cpp")
 
 # shared burner code and the platform-neutral interfaces
 set(BURNER_SRC
@@ -78,7 +80,7 @@ list(TRANSFORM ZLIB_SRC PREPEND "${FB}/dep/libs/zlib/")
 
 # the headless front end and the burner/sdl files it borrows, compiled from copies (see SHADOW above)
 set(SHADOW_SRC)
-foreach(f support_paths ips_manager scrn localise_gamelist romdata stringset bzip media inpdipsw replay stated)
+foreach(f support_paths ips_manager localise_gamelist romdata stringset bzip media inpdipsw replay stated)
     configure_file("${FB}/burner/sdl/${f}.cpp" "${SHADOW}/${f}.cpp" COPYONLY)
     list(APPEND SHADOW_SRC "${SHADOW}/${f}.cpp")
 endforeach()
@@ -102,6 +104,20 @@ endfunction()
 mka_patched_copy("${FB}/intf/cd/cd_interface.cpp" "${SHADOW}/cd_interface.cpp"
     "#elif defined (_XBOX)" "#elif defined (_XBOX) || defined (BUILD_HEADLESS)")
 list(APPEND SHADOW_SRC "${SHADOW}/cd_interface.cpp")
+# scrn.cpp: is_netgame_or_recording() answers 1 (a netgame), so FBNeo seeds its random numbers (BurnRandomInit) and its
+# clock (BurnGetLocalTime) with fixed values instead of the PC's time. Seeded by the time, MK3's and UMK3's security
+# PIC got other serial data on each PC, and every game's state held the seed: two PCs that started a match a second
+# apart went out of step at once (--net-test with the second copy started 3 s later showed it in MK2 and MK3).
+mka_patched_copy("${FB}/burner/sdl/scrn.cpp" "${SHADOW}/scrn.cpp" "return 0;" "return 1;")
+list(APPEND SHADOW_SRC "${SHADOW}/scrn.cpp")
+# midtunit.cpp: TUnitScan leaves two variables of MK1's sound board (Williams ADPCM) out of the machine state.
+# DrvFakeSound: set to 128 by every sound command, counted down by each read of the sound state port, which answers
+# "busy" until it is 0. sound_inreset: the sound CPU's reset line, which decides whether that CPU runs. A rollback loaded
+# the RAM and CPUs of an earlier frame but kept these two from the frames it had run ahead, so the game's wait on the
+# sound port took another number of cycles and the two PCs went out of step at the next coin or sound (--net-test with
+# the second copy started 3 s later: DESYNC at frame 608, the first coin). MK2 (DCS sound) never reads either.
+mka_patched_copy("${FB}/burn/drv/midway/midtunit.cpp" "${SHADOW}/midtunit.cpp"
+    "SCAN_VAR(nExtraCycles);" "SCAN_VAR(nExtraCycles); SCAN_VAR(DrvFakeSound); SCAN_VAR(sound_inreset);")
 
 file(MAKE_DIRECTORY "${SHADOW}/inc")
 foreach(h burner_headless.h fbheadless.h)
@@ -133,5 +149,5 @@ target_compile_options(mka_fbneo PRIVATE
     $<$<COMPILE_LANGUAGE:CXX>:/permissive>)
 set_target_properties(mka_fbneo PROPERTIES
     MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
-    OUTPUT_NAME mka_fbneo)
+    OUTPUT_NAME arcade_fbneo)
 target_link_libraries(mka_fbneo PRIVATE winmm)

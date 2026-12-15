@@ -1,6 +1,6 @@
-# MK Arcade Online
+# Ultimate Arcade Online
 
-The arcade Mortal Kombat games (Mortal Kombat, Mortal Kombat II, Mortal Kombat 3, Ultimate Mortal Kombat 3) in one
+(Called MK Arcade Online up to 0.1.2.) The arcade Mortal Kombat games (Mortal Kombat, Mortal Kombat II, Mortal Kombat 3, Ultimate Mortal Kombat 3) in one
 controller-driven app that feels like a game's own launcher: a console-style menu, the games playing in the same
 window, and rollback netplay. The player brings their own ROM sets; nothing from the games is in this repository.
 
@@ -8,7 +8,7 @@ The menus follow the idea of *Mortal Kombat: Legacy Kollection*, simpler: a titl
 whose selected card plays that game's own attract mode (and blurs it across the whole screen), a row of modes, online
 hub tiles, tabbed settings, an on-screen keyboard, a pause menu, all steered with a controller (or the keyboard).
 
-## Status (2026-11-24)
+## Status (2026-12-14)
 
 | piece | state |
 |---|---|
@@ -16,13 +16,23 @@ hub tiles, tabbed settings, an on-screen keyboard, a pause menu, all steered wit
 | Determinism | checked: drawn and undrawn frames, saving and loading every frame, replays from a saved state all give identical states (`tools/py/coretest.py`) |
 | Rollback netplay (GekkoNet) | done and checked on all four games: two copies at 0 frames input delay re-ran 1,000 to 1,300 frames each (rollbacks 12 deep) and agreed at every confirmed checkpoint |
 | App shell | done: Qt Quick menus, game thread with sound (SDL3) and frame pacing, controllers (SDL3) and keyboard |
-| Menus | title, home carousel, online hub, sign-in, matchmaking, lobbies, leaderboard, direct connect, settings, in-game pause; Training is marked SOON |
+| Menus | title, home carousel, online hub, sign-in, matchmaking, lobbies, tournaments, players online, leaderboard, direct connect, settings, in-game pause (Training: its options) |
+| Two windows | the launcher is a window; a game opens in its own window (full screen by default) beside it, so Alt+Tab goes back to the launcher during a game (0.2.0) |
+| Training | the TRAINING tile, all four games: health refilled, the round clock held, a dummy that stands, crouches, jumps, blocks, is a second controller or plays back what you recorded; switch sides; back to the select screen (0.2.0) |
+| Controls | Settings, CONTROLS: each player's buttons and keys, remapped; by default the triggers block and the bumpers run (0.2.0) |
+| Updates | the app finds a newer release on GitHub and offers it; A downloads it and restarts into it (0.2.0) |
 | Local play | Arcade (1P) and Versus (2P); START puts in the credits and joins |
 | First start | on a PC that never signed in, the first PRESS START asks for an account (make one, or sign in), as the MK3D launcher does; B is "later" |
 | Online without a server | Direct Connect (host or join by address) |
 | Ranked, Kasual, Lobbies, Online Practice, Leaderboard | done, on the MK3D server (the same accounts): checked end to end on a local copy of the server, two copies of the app playing by themselves (UMK3 and MK1 Kasual, an MK2 ranked set of 3, an MK3 lobby, a UMK3 practice room). The server change that adds the arcade games (`mk3d-rollback/server`) is live on the Oracle server since 2026-11-24 |
+| Players online, invites | each game's room on the server: who is on and what they are doing, its chat, and lobby invites (0.2.0) |
+| Faster matchmaking | Ranked and Kasual accept a found match by themselves (Settings, ONLINE); declining is B held for a second (0.2.0) |
+| Tournaments | 8 or 16 players, single or double elimination, public or private, the bracket live, its matches watched; checked with eight players on a local server (0.2.0) |
+| Spectating, King of the Hill | watching a lobby's match as it is played (a late viewer catches up first; the viewer's game checked equal to the players' in all four games), and King of the Hill lobbies: the winner stays, the line watches (0.2.0) |
 | WaveNet | left out: the two WaveNet prototypes (`umk3w`, `umk3wp`) are not in the core |
 | Hidden fighters | unlocked: Smoke in MK3; Mileena, Ermac and Classic Sub-Zero in UMK3 (the games' own CMOS unlocks, online too) |
+
+What is done in more detail, the releases and the plans: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Build
 
@@ -30,30 +40,49 @@ hub tiles, tabbed settings, an on-screen keyboard, a pause menu, all steered wit
 tools\build.cmd
 ```
 
-builds the core and the app into `build\Release` and puts the Qt runtime beside `build\Release\app\MKArcade.exe`.
-Then `powershell -File tools\package.ps1` makes the players' zip, `dist\MK-Arcade-Online-<version>-windows.zip`: the
+builds the core and the app into `build\Release` and puts the Qt runtime beside `build\Release\app\UltimateArcade.exe`.
+Then `powershell -File tools\package.ps1` makes the players' zip, `dist\Ultimate-Arcade-Online-<version>-windows.zip`: the
 app, the core, the Qt and Visual C++ runtimes (nothing to install), an empty `roms` folder, a readme
-(`tools\package\README.txt`) and the licenses. Players unzip it, add their ROM sets and double-click `MKArcade.exe`.
+(`tools\package\README.txt`) and the licenses. Players unzip it, add their ROM sets and double-click `UltimateArcade.exe`.
 Needs the VS 2026 Build Tools, Git (for its Perl) and Qt 6.12 msvc2022_64 (the MK3D project's copy is found by
 itself). Toolchain and sources: [docs/SETUP.md](docs/SETUP.md).
 
 ## Play
 
-Start `MKArcade.exe`. The ROM folder defaults to the `UMKL` folder on the Desktop (or `roms` beside the app); change it
+Start `UltimateArcade.exe`. The ROM folder defaults to the `UMKL` folder on the Desktop (or `roms` beside the app); change it
 in Settings, LIBRARY. Needed: `mk.zip`, `mk2.zip`, `mk3.zip`, `umk3.zip` (MAME or FBNeo sets; the core finds ROMs by
-CRC, whatever their names). F11 switches full screen and window.
+CRC, whatever their names). The menus (the launcher) are a window, as the MK3D launcher is, and it opens where it was last time.
+A game opens in its own window, full screen on the launcher's monitor, with its own taskbar entry: Alt+Tab goes back
+to the launcher while the game runs (to see who is online and so on), and its "back to the game" banner or choosing the
+game's mode again comes back. A game you play alone pauses when you leave its window; an online match keeps running.
+Closing the game's window quits a local game to the menu, and in an online match opens the pause menu (LEAVE MATCH).
+When a game is over its window closes and the launcher comes forward. Settings, DISPLAY changes the launcher (Menus)
+and the games between full screen and a window, F11 switches the window you are in, and a game in a window keeps its
+own place.
 
 | | controller | keyboard |
 |---|---|---|
 | move | d-pad or left stick | arrows or WASD |
 | high punch, low punch | X / □, A / ✕ | U, J |
 | high kick, low kick | Y / △, B / ○ | O, L |
-| block | LB or RB | I or Space |
-| run (MK3, UMK3) | LT or RT | K |
+| block (held as long as the trigger is) | LT or RT | I or Space |
+| run (MK3, UMK3; MK1 and MK2 have none, there these block too) | LB or RB | K |
 | coin and start | START | Enter |
 | pause | BACK / VIEW | Esc |
 
 In the menus: d-pad to move, A to choose, B to go back, LB / RB to switch games or tabs, Y for settings.
+
+Settings, CONTROLS sets each player's buttons: choose an action, press A, then the button or key for it (one already
+in use trades places with it); RESET TO DEFAULTS brings back the table above. The menus keep their own buttons, so no
+mapping locks you out of them.
+
+**Training** (the TRAINING tile): you against a dummy, with health refilled and the round clock held. The pause menu
+sets the dummy (STAND, CROUCH, JUMP, BLOCK, CROUCH BLOCK, CONTROLLER 2 for a second player to drive it, or PLAYBACK of
+what you recorded with RECORD THE DUMMY), switches sides, and goes back to the fighter select.
+
+**Updates**: at each start the app asks GitHub for a newer release and, if there is one, offers it in the menus (A to
+update now, B for later). Updating downloads the zip, checks it, replaces the app's files and starts the new version;
+the roms folder, the settings and the sign-in stay.
 
 ## Online
 
@@ -68,11 +97,25 @@ to sign in instead; B (Later) goes on to the home screen. That is the MK3D launc
 itself the first time it is connected. With the server out of reach, START goes straight on.
 
 - **Ranked**: first to 3 match wins takes the set; Elo moves once per set; the leaderboard ranks by it.
+  Ranked and Kasual accept a found match by themselves (Settings, ONLINE, Accept matches automatically, on by
+  default): an unanswered match used to wait 20 s and then keep the two players apart for 90 s. To decline, hold B
+  for a second. While a search runs only B does anything (it cancels).
 - **Kasual**: anyone, with rematches as long as both want them.
 - **Lobbies**: a room with a 5-letter code (and a password if wanted), chat; both players ready starts the match.
 - **Online Practice**: a private room for two, joined by its code; endless fights, no records. Leaving the match
   un-readies the player, so no new one starts until they are ready again.
 - **Leaderboard**: each game's ranked board.
+- **Tournaments**: 8 or 16 players, single or double elimination, public or private (a code and a password).
+  Create one, join one, or QUICK JOIN; the bracket fills in as results come, your next match is highlighted, and
+  READY starts it in the game window. WATCH plays one of its matches being played; READY while you watch ends the
+  watch first.
+- **Spectating**: A on a full or playing lobby watches its match in the game window, with a WATCHING banner. The
+  viewer's game replays both players' inputs from the start (a late viewer catches up at high speed first) and checks
+  itself against the players' state every 300 frames. Nothing pressed reaches the match; the pause menu stops
+  watching. WATCH in a tournament watches one of its bracket matches.
+- **King of the Hill**: a lobby where the winner stays and the next in line plays; the line watches each match and
+  can rate the king's win.
+- **Players online**: who is signed in to each game's room (name, rank, what they are doing) live, and that game's chat room (200 characters a line, a few lines a second at most); the app tells the server which game it is in (`app/qml/Presence.qml`). **Lobby invites**: the host of a lobby invites a free player from the room (INVITE); the player gets a card over any screen (accept, decline, or it runs out after 45 s).
 
 The online client is the MK3D launcher's (`app/src/online`: ServerClient, MatchController, UdpRendezvous for the UDP
 punch, TunnelBridge and the relay for players behind strict NATs). MatchController drives a game process through the
@@ -92,12 +135,23 @@ boots each set, saves pictures of its attract mode, prints its state size and sp
 state (they must come out identical).
 
 ```
-MKArcade.exe --net-test set=umk3 side=1 port=7101 peer=127.0.0.1:7102 delay=0 frames=2400 log=a.txt
-MKArcade.exe --net-test set=umk3 side=2 port=7102 peer=127.0.0.1:7101 delay=0 frames=2400 log=b.txt
+UltimateArcade.exe --net-test set=umk3 side=1 port=7101 peer=127.0.0.1:7102 delay=0 frames=2400 log=a.txt
+UltimateArcade.exe --net-test set=umk3 side=2 port=7102 peer=127.0.0.1:7101 delay=0 frames=2400 log=b.txt
 ```
 
-play scripted inputs against each other with rollback; `a.txt` and `b.txt` must list the same state hashes.
-`MKArcade.exe --shot out.png --nav start,down,accept` presses menu buttons and saves the window as a picture (with
+play scripted inputs against each other with rollback; `a.txt` and `b.txt` must list the same state hashes. `join=1`
+runs a match's power-on and join first, `seed=<number>` picks the versus stage from that seed as a server's match
+does (`seed=swap`: the two swap one, as Direct Connect does), and `shots=<folder>` saves side 1's picture at each
+checkpoint. Lag between the two:
+
+```
+python -I tools/py/lagproxy.py --side1 7400 --side2 7401 --p1 7402 --p2 7403 --delay 60 --jitter 10 --loss 1
+UltimateArcade.exe --net-test set=mk2 side=1 port=7400 peer=127.0.0.1:7402 delay=2 frames=2400 log=a.txt
+UltimateArcade.exe --net-test set=mk2 side=2 port=7401 peer=127.0.0.1:7403 delay=2 frames=2400 log=b.txt
+```
+
+(`--delay` is one way, so 60 is a 120 ms round trip; also `--dup`, `--reorder`, `--duration`.)
+`UltimateArcade.exe --shot out.png --nav start,down,accept` presses menu buttons and saves the window as a picture (with
 `QSG_RENDER_LOOP=basic` when the window may be behind others, or its transitions never finish). Other steps:
 `wait:<ms>`, `key:<name>` (a key a player presses in a game), `type:<text>` (typed into the on-screen keyboard) and
 `snap:<name>` (a picture part-way, `out-<name>.png`).
@@ -106,8 +160,8 @@ A whole online match on this PC, against a local copy of the server (fresh datab
 
 ```
 python -I tools/py/local_server.py <mk3d-rollback> <work folder> 17777 17778     (prints READY 17777 <fingerprint>)
-set MKA_DATA_DIR=<folder A> & MKArcade.exe --online-test name=testerA pass=testpass123 game=umk3 ranked=0 autoplay=attack server=127.0.0.1:17777 fp=<fingerprint> port=17101
-set MKA_DATA_DIR=<folder B> & MKArcade.exe --online-test name=testerB pass=testpass123 game=umk3 ranked=0 autoplay=idle server=127.0.0.1:17777 fp=<fingerprint> port=17201
+set MKA_DATA_DIR=<folder A> & UltimateArcade.exe --online-test name=testerA pass=testpass123 game=umk3 ranked=0 autoplay=attack server=127.0.0.1:17777 fp=<fingerprint> port=17101
+set MKA_DATA_DIR=<folder B> & UltimateArcade.exe --online-test name=testerB pass=testpass123 game=umk3 ranked=0 autoplay=idle server=127.0.0.1:17777 fp=<fingerprint> port=17201
 ```
 
 Each copy signs in (making its account the first time), searches, accepts and plays: `attack` walks in and punches,
@@ -116,24 +170,48 @@ ranked set; `lobby=host` and `lobby=join` a lobby match; `mode=sparring codefile
 room (its code passed through the file) that the host leaves. `tools/py/server_activity.py` shows who is on a live
 server (before a deploy restarts it).
 
+A whole tournament: `tour=host|join|quick` (with `size=8|16`, `double=1`, `start=<players>`, `codefile=<file>`,
+`expect_place=<n>`) makes or joins one, says ready for each of its matches and passes once it is over, printing the
+bracket and results it saw. `tools/py/arcade_tourbots.py <mk3d-rollback> --port 20000 --fp <fingerprint> --bots 4
+--create --size 16 --players 8 --real tpa:attack,tpb:idle,tpc:idle,tpd:idle --spawn --exe <UltimateArcade.exe> --data <folder>`
+runs one: four bots (stand-ins speaking the server's protocol; the first makes the tournament and shuffles the draw
+until every match can be foreseen) and four real copies of the app, one of them attacking, and checks the bracket the
+copies saw (the attacker wins its matches, a bot that meets a real player leaves, so the real one walks over).
+With `--watch` the idle copies watch the matches being played whenever they have none of their own (`tourwatch=1`;
+READY on their own match ends a watch), and at least one copy must have watched one to its end, every checkpoint equal
+to the players'.
+
+Spectating and King of the Hill, the same way: `lobby=watch codefile=<file> watch=1` joins the host's lobby to watch
+one match (`watch_after=40`: only once it has run 40 s, a late viewer who catches up first), `hashlog=<file>` writes
+the state's hash at every checkpoint of each match a copy plays or watches, and `lobby=host koth=1` makes a King of
+the Hill lobby, whose joiners wait in line (`watch=<n>` matches watched, `rate=<0-10>` for each win they saw).
+`tools/py/spectate_test.py` runs them: two players, a viewer from the start and a late one in each game (every
+viewer's checkpoints must equal the players'), or a King of the Hill lobby of three.
+
+```
+python -I tools/py/spectate_test.py watch <UltimateArcade.exe> <mk3d-rollback> <work folder> 23000 mk mk2 mk3 umk3
+python -I tools/py/spectate_test.py koth <UltimateArcade.exe> <mk3d-rollback> <work folder> 23000 umk3
+```
+
 ## Layout
 
 ```
-core/          mka_fbneo.dll: FBNeo's emulation core with only the Midway TMS34010 drivers, its headless front end,
+core/          arcade_fbneo.dll: FBNeo's emulation core with only the Midway TMS34010 drivers, its headless front end,
                and mka_core.cpp (whole-machine states in memory for rollback, the ROM tables)   [FB Neo license]
-app/src/       MKArcade.exe: EmuCore (loads the DLL), GameSession (game thread, sound, pacing, GekkoNet netplay, the
+app/src/       UltimateArcade.exe: EmuCore (loads the DLL), GameSession (game thread, sound, pacing, GekkoNet netplay, the
                online match's join, result and status lines), GameView (the picture in QML), InputHub (controllers,
                keyboard), Library (ROM checks), Settings
 app/src/online the MK3D launcher's online client (copied, marked as such), stand-ins for that launcher's own files
-               (AppPaths, WinUtil, GameData, Style, GameProcess) and OnlineHub, what the menus see
+               (AppPaths, WinUtil, GameData, Style, GameProcess), ArcadeFeed (what a lobby match's games write for
+               its spectators) and OnlineHub, what the menus see
 app/qml/       the menus
 tools/         build.cmd, vsenv.cmd; py/coretest.py, ramscan.py (finds round counters), local_server.py,
-               server_activity.py
+               server_activity.py, spectate_test.py
 external/      FBNeo, SDL3, GekkoNet (git-ignored, docs/SETUP.md)
 ```
 
 ## Licenses
 
 The app's own code (`app/`, `tools/`) is MIT. `core/` builds FinalBurn Neo, whose license is non-commercial (no
-selling, no asking for donations, changes published): `mka_fbneo.dll` is a separate file the app loads, and
+selling, no asking for donations, changes published): `arcade_fbneo.dll` is a separate file the app loads, and
 `core/src/*.cpp` are under that license too. GekkoNet is BSD-2-Clause, SDL3 zlib, Qt 6 LGPL-3.0.

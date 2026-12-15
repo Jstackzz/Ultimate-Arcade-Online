@@ -1,6 +1,6 @@
-// MK Arcade Online's bridge into FBNeo's headless core: whole-machine states kept in memory (what rollback saves and
+// Ultimate Arcade Online's bridge into FBNeo's headless core: whole-machine states kept in memory (what rollback saves and
 // loads every frame), the driver and ROM tables for checking a player's ROM sets, and the paths the core writes to.
-// Linked into mka_fbneo.dll with FBNeo, so subject to the FB Neo license (external/FBNeo/src/license.txt).
+// Linked into arcade_fbneo.dll with FBNeo, so subject to the FB Neo license (external/FBNeo/src/license.txt).
 #include "burner.h"
 #include "fbheadless.h"
 #include "tms34_intf.h"

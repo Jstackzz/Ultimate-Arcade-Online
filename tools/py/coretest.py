@@ -1,4 +1,4 @@
-"""Boot test and rollback check for mka_fbneo.dll.
+"""Boot test and rollback check for arcade_fbneo.dll.
 
 For each set: load it from the ROM folder, run its attract mode, save PNG frames, then check what rollback needs:
 save a state, run frames with scripted inputs, load the state, run the same frames again, and compare the pictures
@@ -177,7 +177,7 @@ def test_set(core, name, out, boot_frames, check_frames):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--core", default=os.path.join(os.path.dirname(__file__), "..", "..", "build", "Release", "core",
-                                                   "mka_fbneo.dll"))
+                                                   "arcade_fbneo.dll"))
     ap.add_argument("--roms", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--boot", type=int, default=1200, help="attract-mode frames before the checks")

@@ -3,24 +3,35 @@
 #include "EmuCore.h"
 #include "InputHub.h"
 #include "Settings.h"
+#include "Training.h"
+#include "online/ArcadeFeed.h"
 
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QMetaObject>
 #include <QHash>
 #include <QList>
+#include <QRandomGenerator>
 #include <QSettings>
 #include <QTemporaryDir>
 
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 
 #include <SDL3/SDL.h>
 #include <gekkonet.h>
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <mstcpip.h>
 #include <windows.h>
+#ifndef SIO_UDP_CONNRESET
+#define SIO_UDP_CONNRESET _WSAIOW(IOC_VENDOR, 12)  // mstcpip.h has it only for some Windows versions
+#endif
 #include <timeapi.h>
 
 #include <chrono>
@@ -37,11 +48,20 @@ struct NetConfig {
     int delay = 2;             // input delay, frames
     int testFrames = 0;        // --net-test: frames to play with scripted inputs, then stop
     QString testLog;           // --net-test: state hashes every 300 frames
+    bool testJoin = false;     // --net-test join=1: the match's power-on and join first, as a match has
+    QString testShots;         // --net-test shots=<folder>: the picture at each checkpoint, side 1 only (frame<N>.png)
     bool link = false;         // a server's match: status lines for its GameProcess
     QString mode;              // link: "kombat" or "sparring"
     QString match;             // link: its id
     QString sessionDir;        // link: game.log
     std::string autoplay;      // link, tests: the local player's script ("attack", "idle")
+    bool seeded = false;       // both games have the same seed for this match (the server's; or swapped, below)
+    uint32_t seed = 0;
+    bool swapSeed = false;     // Direct Connect (or --net-test seed=swap): the two games swap one before they boot
+    bool feed = false;         // link: a lobby match's: what its spectators need goes out (linkFeed)
+    bool watch = false;        // link: a spectator's: the match plays from both players' feeds, no GekkoNet
+    std::shared_ptr<feed::WatchFeed> watchFeed;  // watch: those feeds, filled on the main thread (watchFeed)
+    QString hashLog;           // link, tests: the state's hash every 300 frames, appended to this file
 };
 
 // ---------------------------------------------------------------------------------------------------------- FrameBox
@@ -104,30 +124,67 @@ private:
 
 // An arcade game wants coins. Pressing START plays two coins (UMK3 takes 2 credits to start, or to continue), then
 // start, so a player never sees a credit screen; the result is ordinary input, so online both games get it the same.
+// That START goes out half a second late, with the stick as it was when the player pressed START: on MK2's, MK3's and
+// UMK3's select screen START with UP held is the games' random select, so an UP pressed meanwhile picked a fighter.
 class CoinPilot {
 public:
     uint16_t apply(uint16_t raw)
     {
+        constexpr uint16_t kStick = pad::Up | pad::Down | pad::Left | pad::Right;
         const bool start = raw & pad::Start;
-        if (start && !lastStart_ && t_ == 0)
+        began_ = start && !lastStart_ && t_ == 0;
+        if (began_) {
             t_ = 1;
+            stick_ = raw & kStick;
+        }
         lastStart_ = start;
         raw &= ~pad::Start;
         if (t_ > 0) {
             if (t_ <= 4 || (t_ >= 9 && t_ <= 12))
                 raw |= pad::Coin;
             else if (t_ >= 26 && t_ <= 30)
-                raw |= pad::Start;
+                raw = uint16_t((raw & ~kStick) | stick_ | pad::Start);
             if (++t_ > 30)
                 t_ = 0;
         }
         return raw;
     }
+    bool began() const { return began_; }  // the last apply's START began a coin and start
 
 private:
     int t_ = 0;
     bool lastStart_ = false;
+    bool began_ = false;
+    uint16_t stick_ = 0;  // the stick when START was pressed
 };
+
+// MK1 and MK2 have no RUN: their boards' sixth button is a second BLOCK input, and a held one blocked for only a
+// moment in MK2. There the RUN buttons (a controller's shoulders, K) give the real BLOCK instead.
+bool HasRun(const QString& set)
+{
+    return set.startsWith(QLatin1String("mk3")) || set.startsWith(QLatin1String("umk3"));
+}
+uint16_t FoldRun(uint16_t raw, bool hasRun)
+{
+    if (!hasRun && (raw & pad::Run))
+        raw = uint16_t((raw & ~pad::Run) | pad::Block);
+    return raw;
+}
+
+// Online every input carries this app's netplay version in its top four bits, which no game reads (EmuCore takes
+// bits 0-11; 0.1.x sends 0 there). Two copies whose games would play out differently (another join, other RAM
+// writes) can tell, and say so rather than "out of step". Raise it whenever what both games do online changes.
+constexpr uint16_t kNetSync = 1;
+constexpr int kSyncShift = 12;
+constexpr uint16_t kPadMask = (1u << kSyncShift) - 1;
+
+QString OtherVersionText(int theirs)
+{
+    return theirs == 0 ? QStringLiteral("The other player has an older version of the app, so your games can't play "
+                                        "each other. Both players need the newest version.")
+                       : QStringLiteral("The other player has a different version of the app, so your games can't "
+                                        "play each other. Both players need the newest version.");
+}
 
 // A set started without its battery RAM shows "CMOS INVALID ... ANY BUTTON TO CONTINUE". Both players' BLOCK for a
 // few frames now and then over the first seconds takes it on; by frame number, so it is the same on both PCs.
@@ -195,8 +252,180 @@ const RoundRam* RoundRamFor(const QString& set)
     return nullptr;
 }
 
+// FBNeo's "All RAM" offset X is the CPU's byte address 0x200000 + X (its words little-endian), in all four games
+constexpr uint32_t kRamBase = 0x200000;
+
+// The versus stage. Each game keeps the next fight's stage in one RAM word that steps through a fixed list after every
+// match, and a fresh boot puts it at the same place: every online match (each boots fresh) had the same stage, MK2's
+// The Dead Pool, and so did a local Versus right after the game started. The app writes a stage picked from a seed:
+// online the one both games share, on the first frame the game has started (its battle number reads 1; MK3 shows the
+// stage's name on the select screen from then on), and again when the join is done; locally a random one, held for
+// a second from a START (the game sets the word itself as it starts). The game reads the word when the fight loads.
+// Only the stages versus mode plays: values past them are glitches, and UMK3's 2 repeats Jade's Desert.
+struct StageRam {
+    const char* set;
+    uint32_t stage, battle;  // "All RAM" offsets of the stage word and the battle number (0 before a game, 1 once on)
+    int count;
+    uint8_t values[15];
+};
+const StageRam kStageRam[] = {
+    {"mk", 0xA304, 0xA344, 6, {0, 1, 2, 3, 4, 5}},                                     // Courtyard ... Goro's Lair
+    {"mk2", 0xC358, 0xC368, 9, {0, 1, 2, 3, 4, 5, 6, 7, 8}},                           // The Dead Pool ... Kahn's Arena
+    {"mk3", 0xC442, 0xC452, 11, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}},                   // Subway ... Pit 3
+    {"umk3", 0xC44C, 0xC45C, 14, {0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}},     // Subway ... Jade's Desert
+};
+const StageRam* StageRamFor(const QString& set)
+{
+    for (const StageRam& s : kStageRam)
+        if (set == QLatin1String(s.set))
+            return &s;
+    return nullptr;
+}
+uint16_t StageFor(const StageRam& s, uint32_t seed)
+{
+    uint32_t x = seed;  // its bits mixed first, so seeds that are close pick stages far apart
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return s.values[x % uint32_t(s.count)];
+}
+
+// Direct Connect has no server to give both games the same seed, so before either boots they swap a random number
+// over the game's own UDP port (then GekkoNet's) and both take the two together. Each sends its number every 100 ms,
+// saying whether it has the other's, until it has the other's and knows the other has its own: a word from the other
+// game saying so, or any other packet from it (its GekkoNet, already running). A late packet of this reaches GekkoNet,
+// which drops it: it does not decode as one of its messages. Plain Winsock: Qt's socket closes itself on the "port
+// unreachable" Windows reports while the other game has not started yet.
+struct Swapped {
+    bool ok = false;  // otherwise stopped (its player left the wait), or the error says why
+    uint32_t seed = 0;
+    QString error;
+};
+Swapped SwapSeed(int localPort, const std::string& peer, int side, const std::atomic<bool>& stop)
+{
+    Swapped r;
+    sockaddr_in to{};
+    to.sin_family = AF_INET;
+    const size_t colon = peer.rfind(':');
+    const int port = colon == std::string::npos ? 0 : atoi(peer.c_str() + colon + 1);
+    const std::string host = colon == std::string::npos ? peer : peer.substr(0, colon);
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+        r.error = QStringLiteral("Windows' network is not ready");
+        return r;
+    }
+    bool found = port > 0 && port < 65536 && inet_pton(AF_INET, host.c_str(), &to.sin_addr) == 1;
+    if (!found && port > 0 && port < 65536) {
+        addrinfo hints{};
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_DGRAM;
+        addrinfo* res = nullptr;
+        if (getaddrinfo(host.c_str(), nullptr, &hints, &res) == 0 && res) {
+            to.sin_addr = reinterpret_cast<sockaddr_in*>(res->ai_addr)->sin_addr;
+            found = true;
+        }
+        if (res)
+            freeaddrinfo(res);
+    }
+    if (!found) {
+        WSACleanup();
+        r.error = QStringLiteral("The other player's address isn't one: type it as IP:PORT");
+        return r;
+    }
+    to.sin_port = htons(u_short(port));
+    const SOCKET sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    BOOL reportReset = FALSE;  // an ICMP "port unreachable" must not stop it receiving
+    DWORD unused = 0;
+    WSAIoctl(sock, SIO_UDP_CONNRESET, &reportReset, sizeof(reportReset), nullptr, 0, &unused, nullptr, nullptr);
+    sockaddr_in me{};
+    me.sin_family = AF_INET;
+    me.sin_port = htons(u_short(localPort));
+    me.sin_addr.s_addr = htonl(INADDR_ANY);
+    if (sock == INVALID_SOCKET || bind(sock, reinterpret_cast<sockaddr*>(&me), sizeof(me)) != 0) {
+        if (sock != INVALID_SOCKET)
+            closesocket(sock);
+        WSACleanup();
+        r.error = QStringLiteral("Port %1 is in use: close what uses it, or pick another port").arg(localPort);
+        return r;
+    }
+    const DWORD waitMs = 20;  // each receive waits this long at most
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&waitMs), sizeof(waitMs));
+
+    static const char kMagic[8] = {'U', 'A', 'O', 'S', 'E', 'E', 'D', '1'};
+    const uint32_t mine = QRandomGenerator::system()->generate();
+    uint32_t theirs = 0;
+    bool haveTheirs = false, theyHaveMine = false, heardSwap = false;
+    auto send = [&] {
+        char d[14];
+        memcpy(d, kMagic, 8);
+        d[8] = char(side);
+        d[9] = char(haveTheirs ? 1 : 0);
+        for (int i = 0; i < 4; i++)
+            d[10 + i] = char((mine >> (8 * i)) & 0xFF);
+        sendto(sock, d, int(sizeof(d)), 0, reinterpret_cast<const sockaddr*>(&to), sizeof(to));
+    };
+    QElapsedTimer sent, oldGame;  // oldGame: since the other game's first packet that isn't one of these
+    while (!stop.load() && !(haveTheirs && theyHaveMine)) {
+        if (!sent.isValid() || sent.elapsed() >= 100) {
+            send();
+            sent.restart();
+        }
+        // a game of 0.1.x swaps nothing: it waits in GekkoNet, sending its packets, as this one waits here
+        if (!heardSwap && oldGame.isValid() && oldGame.elapsed() > 3000) {
+            r.error = QStringLiteral("The other player's app is older: both need Ultimate Arcade Online 0.2.0 or newer");
+            break;
+        }
+        char d[1500];
+        sockaddr_in from{};
+        int fromLen = sizeof(from);
+        const int n = recvfrom(sock, d, int(sizeof(d)), 0, reinterpret_cast<sockaddr*>(&from), &fromLen);
+        if (n <= 0)
+            continue;  // nothing yet (or an error Windows reports for an earlier send)
+        const bool fromPeer = from.sin_addr.s_addr == to.sin_addr.s_addr && from.sin_port == to.sin_port;
+        if (n == 14 && memcmp(d, kMagic, 8) == 0) {
+            heardSwap = true;
+            if (uint8_t(d[8]) == side) {
+                r.error = side == 1 ? QStringLiteral("Both players chose Host: one of you must Join")
+                                    : QStringLiteral("Both players chose Join: one of you must Host");
+                break;
+            }
+            theirs = 0;
+            for (int i = 0; i < 4; i++)
+                theirs |= uint32_t(uint8_t(d[10 + i])) << (8 * i);
+            haveTheirs = true;
+            theyHaveMine = theyHaveMine || d[9] != 0;
+        } else if (fromPeer && haveTheirs) {
+            theyHaveMine = true;  // the other game has moved on to GekkoNet: it had this one's number
+        } else if (fromPeer && !oldGame.isValid()) {
+            oldGame.start();
+        }
+    }
+    if (haveTheirs && theyHaveMine && r.error.isEmpty()) {
+        // a few more, so the other game hears this one has its number too, should its last word have been lost
+        for (int i = 0; i < 3; i++) {
+            send();
+            Sleep(15);
+        }
+        const uint32_t p1 = side == 1 ? mine : theirs, p2 = side == 1 ? theirs : mine;
+        r.ok = true;
+        r.seed = (p1 * 0x9E3779B1u) ^ p2;
+    }
+    closesocket(sock);
+    WSACleanup();
+    return r;
+}
 // how long a player's 2 wins must stand before they are the result: far beyond what a rollback reaches back
 constexpr int kResultFrames = 30;
+// A spectator (MK3D's rules, its netplay.cpp WaitForFeed and FastForward): a frame runs once both players' inputs for
+// it are here; once they ran out it waits for kWatchLead more, as the feed comes in bursts (every 0.1 s); more than
+// kFastFrom frames behind (a late viewer) it runs unseen, unheard and unpaced until within kFastUntil
+constexpr uint64_t kWatchLead = 20;
+constexpr uint64_t kFastFrom = 180;
+constexpr uint64_t kFastUntil = 30;
+constexpr qint64 kWatchDryMs = 30000;  // no inputs for this long: the players' match is gone
+constexpr qint64 kWatchMeetMs = 45000;  // nothing at all from the players' games by then: they write no feed
 // after the result the match's end plays on in both games (the winner's finisher, their pose) until both park
 constexpr auto kAfterResult = std::chrono::seconds(6);
 
@@ -207,7 +436,13 @@ uint16_t Autoplay(const std::string& how, int side, uint64_t f)
 {
     if ((f >= 10 && f < 14) || (f >= 74 && f < 78))
         return pad::HighPunch;
-    if (how != "attack" || f < 140)
+    // "attack" from frame 140; "attack@<frame>" from that frame (a longer match: a spectator test's late viewer)
+    uint64_t from = 140;
+    if (how.rfind("attack@", 0) == 0)
+        from = std::strtoull(how.c_str() + 7, nullptr, 10);
+    else if (how != "attack")
+        return 0;
+    if (f < from)
         return 0;
     const int t = int(f % 60);
     if (t < 36)
@@ -265,6 +500,100 @@ Unlock UnlockHidden(const EmuCore& core, const QString& set)
 }
 // a first boot has restored its factory settings by then (MK3 and UMK3 at frame 116), and no game takes a START yet
 constexpr uint64_t kUnlockFrame = 300;
+
+// The start an online game runs before netplay's frame 0, the same on both PCs and for anyone who replays the match
+// from its inputs (a spectator): the power-on, for a match the join of both players (JoinPilot) with the hidden
+// fighters' unlock at kUnlockFrame, and with a seed the versus stage (StageRam), written on the frame the game has
+// started (its battle number reads 1) and again once both players have joined. Netplay's frame f is then the board's
+// frame preroll + f, where BootPilot goes on (NetFrame).
+struct Preroll {
+    uint64_t frames = 0;  // its length (BootPilot goes on from there)
+    int stage = -1;       // the stage it wrote; -1 none
+    bool done = false;    // false: stopped part-way
+};
+Preroll RunPreroll(EmuCore& core, const QString& set, bool join, std::optional<uint32_t> seed, bool unlockLater,
+                   const std::function<void()>& unlockAfterBoot, const std::atomic<bool>& stop)
+{
+    Preroll r;
+    r.frames = join ? JoinPilot::kLength : 300;
+    const StageRam* s = join && seed ? StageRamFor(set) : nullptr;
+    const uint16_t stage = s ? StageFor(*s, *seed) : 0;
+    bool started = false;
+    uint64_t f = 0;
+    for (; f < r.frames && !stop.load(); f++) {
+        uint16_t p1 = 0, p2 = 0;
+        if (join)
+            JoinPilot::at(f, p1, p2);
+        else
+            p1 = p2 = BootPilot(f, true);
+        if (join && unlockLater && f == kUnlockFrame)
+            unlockAfterBoot();  // the same frame on both PCs: they stay alike
+        core.setPads(p1, p2);
+        core.runFrame(false);
+        if (s && !started && core.cpuReadWord(kRamBase + s->battle) == 1) {
+            core.cpuWriteWord(kRamBase + s->stage, stage);
+            started = true;
+        }
+    }
+    r.done = f == r.frames;
+    if (s && r.done) {
+        core.cpuWriteWord(kRamBase + s->stage, stage);
+        r.stage = stage;
+    }
+    return r;
+}
+
+// The fighter select's countdown, held in local play, so only a player picks. Each game runs its select screen (also
+// a continue's or a challenger's) from a "master" process that sleeps 3 frames a tick for 0x140 ticks (17.5 s; no
+// timer is shown), then picks the fighter under each cursor still choosing. The ticks are the process's saved A11, at
+// its block + 0x60 (32 bits); the games write 0x140 there themselves when a random select starts. The process is the
+// one whose saved A7 (block + 0xE0) is the countdown loop's return address. Process blocks are linked from a list head
+// by their first 32 bits; all addresses are the TMS34010's bit addresses. For these ROM revisions: MK1 5.0, MK2 3.1,
+// MK3 2.1, UMK3 1.2 (the sets' own; others find no such process, and their countdown runs as the arcade's did).
+struct SelectClock {
+    const char* set;
+    uint32_t head;  // the active process list's head
+    uint32_t wake;  // the countdown loop's return address after its 3-frame sleep
+};
+const SelectClock kSelectClock[] = {
+    {"mk", 0x01053320, 0xFFDB5010},
+    {"mk2", 0x01068E30, 0xFF8942B0},
+    {"mk3", 0x01069B90, 0xFF9E9320},
+    {"umk3", 0x0106A0A0, 0xFFA68710},
+};
+const SelectClock* SelectClockFor(const QString& set)
+{
+    for (const SelectClock& c : kSelectClock)
+        if (set == QLatin1String(c.set))
+            return &c;
+    return nullptr;
+}
+void HoldSelectClock(const EmuCore& core, const SelectClock* c)
+{
+    if (!c)
+        return;
+    auto rd32 = [&](uint32_t bit) {
+        return uint32_t(core.cpuReadWord(bit >> 3)) | uint32_t(core.cpuReadWord((bit >> 3) + 2)) << 16;
+    };
+    uint32_t p = rd32(c->head);
+    for (int n = 0; p && n < 256; n++, p = rd32(p)) {
+        if (rd32(p + 0xE0) != c->wake)
+            continue;
+        const uint32_t ticks = (p + 0x60) >> 3;
+        core.cpuWriteWord(ticks, 0x0140);
+        core.cpuWriteWord(ticks + 2, 0x0000);
+        return;
+    }
+}
+
+// one netplay frame, a player's or a spectator's: both players' inputs (without their netplay version bits) and the
+// board's boot helper, which goes on from the preroll
+void NetFrame(EmuCore& core, uint64_t preroll, uint64_t f, uint16_t p1, uint16_t p2, bool draw)
+{
+    const uint16_t boot = BootPilot(preroll + f, true);
+    core.setPads(uint16_t((p1 & kPadMask) | boot), uint16_t((p2 & kPadMask) | boot));
+    core.runFrame(draw);
+}
 
 // how colourful a picture is (Hasler and Suesstrunk), so a card shows a fighter rather than a black fade
 double Colorfulness(const uint8_t* px, int w, int h, int pitch)
@@ -399,11 +728,12 @@ void GameSession::playNet(const QString& set, int side, int localPort, const QSt
     net->localPort = localPort;
     net->peer = peer.trimmed().toStdString();
     net->delay = qBound(0, delay, 8);
+    net->swapSeed = true;  // the stage: no server gives both games a seed
     launch(set, QStringLiteral("net"), net);
 }
 
 void GameSession::playNetTest(const QString& set, int side, int localPort, const QString& peer, int delay,
-                              int frames, const QString& log)
+                              int frames, const QString& log, bool join, const QString& seed, const QString& shots)
 {
     auto net = std::make_shared<NetConfig>();
     net->side = side == 2 ? 2 : 1;
@@ -412,6 +742,14 @@ void GameSession::playNetTest(const QString& set, int side, int localPort, const
     net->delay = qBound(0, delay, 8);
     net->testFrames = qMax(1, frames);
     net->testLog = log;
+    net->testJoin = join;
+    net->testShots = shots;
+    if (seed == QLatin1String("swap")) {
+        net->swapSeed = true;
+    } else if (!seed.isEmpty()) {
+        net->seeded = true;
+        net->seed = uint32_t(seed.toLongLong(nullptr, 0));
+    }
     launch(set, QStringLiteral("net"), net);
 }
 
@@ -427,6 +765,14 @@ quint64 GameSession::playLink(const LinkStart& s)
     net->match = s.match;
     net->sessionDir = s.sessionDir;
     net->autoplay = autoplay_.toStdString();
+    net->seeded = s.seeded;
+    net->seed = s.seed;
+    // a lobby match's spectators (Online Practice has none: the server lets nobody watch it)
+    net->feed = s.feed && !s.watch && s.mode != QLatin1String("sparring");
+    net->watch = s.watch;
+    if (s.watch)
+        net->watchFeed = std::make_shared<feed::WatchFeed>();
+    net->hashLog = hashLog_;
     linkEnded_ = true;  // a match before this one (none should run) says nothing more
     launch(s.set, QStringLiteral("link"), net);
     link_ = generation_.load();
@@ -434,6 +780,8 @@ quint64 GameSession::playLink(const LinkStart& s)
     linkMode_ = s.mode;
     linkResult_ = false;
     linkEnded_ = false;
+    linkWatch_ = s.watch;
+    watchFeed_ = net->watchFeed;
     park_ = false;
     const QString p1 = s.p1Name.isEmpty() ? QStringLiteral("PLAYER 1") : s.p1Name;
     const QString p2 = s.p2Name.isEmpty() ? QStringLiteral("PLAYER 2") : s.p2Name;
@@ -441,6 +789,12 @@ quint64 GameSession::playLink(const LinkStart& s)
     emit stateChanged();
     emit linkStarted(s.set);
     return link_;
+}
+
+void GameSession::watchFeed(quint64 link, const QByteArray& packets)
+{
+    if (link != 0 && link == link_ && watchFeed_)
+        watchFeed_->add(packets);
 }
 
 void GameSession::parkLink(quint64 link)
@@ -490,6 +844,7 @@ void GameSession::onLinkDone(quint64 generation, bool byItself)
     if (park_.exchange(false)) {
         const quint64 link = link_;
         link_ = 0;
+        watchFeed_.reset();
         set_.clear();
         mode_.clear();
         linkNames_.clear();
@@ -513,6 +868,7 @@ void GameSession::launch(const QString& set, const QString& mode, std::shared_pt
     netStatus_ = net ? (net->testFrames > 0 ? QStringLiteral("Connecting") : QStringLiteral("Loading the match"))
                      : QString();
     netPing_ = netRollback_ = 0;
+    catchUp_ = -1;
     lastNet_ = net;
     paused_ = false;
     stop_ = false;
@@ -532,6 +888,7 @@ void GameSession::stop()
         worker_.join();
     }
     link_ = 0;
+    watchFeed_.reset();
     if (running_ || !set_.isEmpty()) {
         running_ = false;
         set_.clear();
@@ -542,11 +899,13 @@ void GameSession::stop()
     }
     if (link) {
         // the player left the online match (its pause menu, or cancelled the wait): the protocol's game closed. After
-        // its result that is only an early park; in Online Practice its end
-        const bool quiet = linkEnded_ || park_.exchange(false);
+        // its result, or once the server parked it (its end playing), that is only an early park; in Online Practice
+        // its end
+        const bool parked = park_.exchange(false);
+        const bool quiet = linkEnded_;
         linkEnded_ = false;
         if (!quiet) {
-            if (linkResult_)
+            if (linkResult_ || parked)
                 emit linkStatus(QStringLiteral("ready"), link);
             else if (linkMode_ == QLatin1String("sparring"))
                 emit linkStatus(QStringLiteral("sparring_over match=") + linkMatch_, link);
@@ -566,7 +925,8 @@ void GameSession::setPaused(bool p)
 
 void GameSession::restart()
 {
-    if (running_ && mode_ != QLatin1String("net") && mode_ != QLatin1String("link"))
+    if (running_ && mode_ != QLatin1String("net") && mode_ != QLatin1String("link") &&
+        mode_ != QLatin1String("training"))  // Training has its own: back to fighter select
         restart_ = true;
 }
 
@@ -577,12 +937,29 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
     Settings* settings = Settings::instance();
     const bool preview = mode == QLatin1String("preview");
     const bool versus = mode == QLatin1String("versus");
+    const bool training = mode == QLatin1String("training");
     const bool test = net && net->testFrames > 0;
     const bool link = net && net->link;
     const bool sparring = link && net->mode == QLatin1String("sparring");
+    const bool watch = link && net->watch;  // a spectator's: both players' inputs come from their feeds
+    const std::shared_ptr<feed::WatchFeed> wf = watch ? net->watchFeed : nullptr;
+    const bool hasRun = HasRun(set);
     timeBeginPeriod(1);
 
     // a server's match: what happens goes to its session's game.log, and its status lines to its GameProcess
+    // tests (setHashLog): the state's hash every 300 frames, a line per checkpoint, played or watched
+    FILE* hashLog = nullptr;
+    if (link && !net->hashLog.isEmpty())
+        hashLog = _wfopen(reinterpret_cast<const wchar_t*>(net->hashLog.utf16()), L"a");
+    const QByteArray hashWho = !link ? QByteArray() : watch ? QByteArrayLiteral("watch")
+                                                            : QByteArray("p") + QByteArray::number(net->side);
+    auto logHash = [&](uint64_t f, uint32_t h, int stage) {
+        if (!hashLog)
+            return;
+        fprintf(hashLog, "match %s %s frame %llu state %08x stage %d\n", net->match.toUtf8().constData(),
+                hashWho.constData(), (unsigned long long)f, h, stage);
+        fflush(hashLog);
+    };
     FILE* gameLog = nullptr;
     if (link && !net->sessionDir.isEmpty())
         gameLog = _wfopen(reinterpret_cast<const wchar_t*>((net->sessionDir + QStringLiteral("/game.log")).utf16()), L"a");
@@ -603,13 +980,50 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
         if (gameLog)
             fclose(gameLog);
         gameLog = nullptr;
+        if (hashLog)
+            fclose(hashLog);
+        hashLog = nullptr;
         if (link)
             post([this, generation, linkByItself] { onLinkDone(generation, linkByItself); });
     };
-    if (link)
+    if (watch)
+        note(QStringLiteral("watching match %1: %2, from both players' feeds").arg(net->match, set));
+    else if (link)
         note(QStringLiteral("match %1: %2, side %3, %4 from port %5, delay %6")
                  .arg(net->match, set).arg(net->side).arg(QString::fromStdString(net->peer)).arg(net->localPort)
                  .arg(net->delay));
+
+    // the versus stage's seed, the same in both games (StageRam): the server's, or from a server too old to give one
+    // the match's id, which both know; Direct Connect's two games swap one before they boot
+    bool stageSeeded = net && net->seeded;
+    uint32_t stageSeed = net ? net->seed : 0;
+    if (link && !stageSeeded && !net->match.isEmpty()) {
+        const QByteArray id = net->match.toUtf8();
+        stageSeed = Fnv(reinterpret_cast<const uint8_t*>(id.constData()), size_t(id.size()));
+        stageSeeded = true;
+    }
+    if (training) {  // a random stage, written as an online match's is
+        stageSeeded = true;
+        stageSeed = QRandomGenerator::global()->generate();
+    }
+    if (net && net->swapSeed) {
+        post([this, generation] {
+            if (generation != generation_.load())
+                return;
+            netStatus_ = QStringLiteral("Waiting for the other player");
+            emit netChanged();
+        });
+        const Swapped swapped = SwapSeed(net->localPort, net->peer, net->side, stop_);
+        if (!swapped.ok) {
+            if (!swapped.error.isEmpty())
+                fail(generation, swapped.error);  // otherwise stopped: its player left the wait
+            linkDone();
+            timeEndPeriod(1);
+            return;
+        }
+        stageSeeded = true;
+        stageSeed = swapped.seed;
+    }
 
     // battery RAM: kept per set for local play; online both games start from none, so they boot alike
     std::unique_ptr<QTemporaryDir> netNvram;
@@ -650,41 +1064,136 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
     Pacer pacer;
     CoinPilot coins[2];
 
-    // --- netplay setup
-    // Both games first run the same power-on by themselves: a driver's first frames do one-time set-up its saved state
-    // does not hold (MK2's desynced when a rollback reached back into them), so netplay's frame 0 starts after it.
-    // A match (not --net-test, which keeps the short one it was checked with) runs on to both players joined: about
-    // 2400 frames, a second or so undrawn, and netplay starts on the select screen.
-    const bool joinFirst = net && !test;
-    const uint64_t preroll = !net ? 0 : joinFirst ? JoinPilot::kLength : 300;
-    const auto prerollStart = Clock::now();
-    for (uint64_t f = 0; f < preroll && !stop_.load(); f++) {
-        uint16_t p1 = 0, p2 = 0;
-        if (joinFirst)
-            JoinPilot::at(f, p1, p2);
-        else
-            p1 = p2 = BootPilot(f, true);
-        if (joinFirst && unlockLater && f == kUnlockFrame)
-            unlockAfterBoot();  // the same frame on both PCs: they stay alike
-        core.setPads(p1, p2);
-        core.runFrame(false);
+    // A watched match: both players' games say how they started (MEET) once their power-on and join are done, before
+    // netplay's frame 0. This game starts as theirs did (the same power-on, join and the stage from their seed, below),
+    // so its frame 0 is theirs, and their inputs play the match again.
+    if (watch) {
+        post([this, generation] {
+            if (generation != generation_.load())
+                return;
+            netStatus_ = QStringLiteral("Waiting for the players");
+            emit netChanged();
+        });
+        const QString key = QStringLiteral(" match=") + net->match;
+        feed::WatchFeed::Meet meet[2];
+        QString why;          // what stops the watch before it starts (said as an error)
+        bool ended = false;   // the players' match ended before both games met
+        QElapsedTimer waited;
+        waited.start();
+        while (!stop_.load() && !park_.load()) {
+            if (wf->meet(0, meet[0]) && wf->meet(1, meet[1]))
+                break;
+            if (wf->over() < feed::kMaxFrames) {
+                ended = true;
+                break;
+            }
+            if (!wf->anything() && wf->otherFormat() > 0) {
+                why = QStringLiteral("The players have another version of Ultimate Arcade Online: their match cannot "
+                                     "be watched with this one.");
+                break;
+            }
+            if (!wf->anything() && waited.elapsed() > kWatchMeetMs) {
+                why = QStringLiteral("The players' games send nothing to watch (an older version of the app?).");
+                break;
+            }
+            Sleep(5);
+        }
+        auto word = [&](int side, int w) {
+            return w < int(meet[side].words.size()) ? int64_t(meet[side].words[size_t(w)]) : int64_t(-1);
+        };
+        if (!ended && why.isEmpty() && !stop_.load() && !park_.load()) {
+            bool same = meet[0].seed == meet[1].seed && word(0, feed::kWordStage) == word(1, feed::kWordStage);
+            for (int side = 0; side < 2; side++)
+                same = same && word(side, feed::kWordFormat) == feed::kFormat &&
+                       word(side, feed::kWordNetSync) == kNetSync &&
+                       word(side, feed::kWordPreroll) == int64_t(JoinPilot::kLength);
+            if (!same) {
+                why = QStringLiteral("The players have another version of Ultimate Arcade Online: their match cannot "
+                                     "be watched with this one.");
+                note(QStringLiteral("the players' games met another way: netplay versions %1 and %2 (this one's %3), "
+                                    "preroll %4 and %5, seeds %6 and %7")
+                         .arg(word(0, feed::kWordNetSync)).arg(word(1, feed::kWordNetSync)).arg(kNetSync)
+                         .arg(word(0, feed::kWordPreroll)).arg(word(1, feed::kWordPreroll))
+                         .arg(meet[0].seed, 8, 16, QLatin1Char('0')).arg(meet[1].seed, 8, 16, QLatin1Char('0')));
+            }
+        }
+        if (ended || !why.isEmpty()) {
+            linkByItself = true;
+            if (ended) {
+                note(QStringLiteral("the players' match ended before their games met"));
+                say(QStringLiteral("disconnected") + key);
+                fail(generation, QStringLiteral("The match ended before it got going."));
+            } else {
+                note(why);
+                say(QStringLiteral("error ") + why);
+                fail(generation, why);
+            }
+            stop_ = true;  // nothing to play: the game closes
+        } else if (!stop_.load() && !park_.load()) {
+            stageSeeded = word(0, feed::kWordStage) != 0;
+            stageSeed = meet[0].seed;
+            note(QStringLiteral("the players' games met after %1 ms: seed %2, the stage %3, their input delays %4 "
+                                "and %5")
+                     .arg(waited.elapsed()).arg(stageSeed, 8, 16, QLatin1Char('0'))
+                     .arg(stageSeeded ? QStringLiteral("from the seed") : QStringLiteral("the game's own"))
+                     .arg(word(0, feed::kWordDelay)).arg(word(1, feed::kWordDelay)));
+        } else {
+            stop_ = true;  // parked (stopped watching) before the match came
+        }
     }
+
+    // --- the start, undrawn (RunPreroll)
+    // Online, both games first run the same power-on by themselves: a driver's first frames do one-time set-up its
+    // saved state does not hold (MK2's desynced when a rollback reached back into them), so netplay's frame 0 starts
+    // after it. A match (not --net-test, which keeps the short one it was checked with, unless join=1) runs on to both
+    // players joined: about 2400 frames, a second or so undrawn, and netplay starts on the select screen. Training
+    // starts as a match does. Local play runs the power-on too, so the boot's BLOCK presses (past a CMOS screen) are
+    // over before the player's first frame: on MK1's and MK2's select screen one after an early START picked the
+    // fighter under the cursor. A first boot of MK3 or UMK3 unlocks the hidden fighters at its end and boots again.
+    const StageRam* stageRam = StageRamFor(set);
+    auto writeStage = [&](uint16_t v) { core.cpuWriteWord(kRamBase + stageRam->stage, v); };
+    auto readWord = [&](uint32_t offset) { return core.cpuReadWord(kRamBase + offset); };
+    const bool joinFirst = training || (net && (!test || net->testJoin));
+    const auto prerollStart = Clock::now();
+    const Preroll pre = RunPreroll(core, set, joinFirst, stageSeeded ? std::optional<uint32_t>(stageSeed) : std::nullopt,
+                                   unlockLater, unlockAfterBoot, stop_);
+    const uint64_t preroll = pre.frames;
     if (net) {
         note(QStringLiteral("power-on and join: %1 frames in %2 ms")
                  .arg(preroll)
                  .arg(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - prerollStart).count()));
-        post([this, generation] {
+        if (pre.stage >= 0)
+            note(QStringLiteral("stage %1 (seed %2)").arg(pre.stage).arg(stageSeed, 8, 16, QLatin1Char('0')));
+        post([this, generation, watch] {
             if (generation != generation_.load())
                 return;
-            netStatus_ = QStringLiteral("Waiting for the other player");
+            netStatus_ = watch ? QStringLiteral("Watching") : QStringLiteral("Waiting for the other player");
             emit netChanged();
         });
+    }
+    // Training (Training.h): the select screen the join ended on is kept for "back to fighter select", where the
+    // next fight gets a new random stage; a --training-test plays its script here and the game stops
+    std::unique_ptr<Trainer> trainer;
+    if (training && !stop_.load()) {
+        trainer = std::make_unique<Trainer>(core, set, [&] {
+            if (stageRam)
+                writeStage(StageFor(*stageRam, QRandomGenerator::global()->generate()));
+        });
+        trainer->joined();
+        if (trainer->testing()) {
+            if (trainer->runTest(stop_))
+                post([this, generation] {
+                    if (generation == generation_.load())
+                        emit ended(QStringLiteral("test finished"));
+                });
+            stop_ = true;
+        }
     }
     GekkoSession* gekko = nullptr;
     int localHandle = 0, remoteHandle = 1;
     uint32_t stateSize = core.stateSize();
     FILE* testLog = nullptr;
-    if (net) {
+    if (net && !watch) {
         gekko_create(&gekko, GekkoGameSession);
         GekkoConfig cfg{};
         cfg.num_players = 2;
@@ -709,6 +1218,28 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
         gekko_set_disconnect_timeout(gekko, 6000);
         if (test && !net->testLog.isEmpty())
             testLog = _wfopen(reinterpret_cast<const wchar_t*>(net->testLog.utf16()), L"w");
+        if (testLog && pre.stage >= 0)
+            fprintf(testLog, "stage %d seed %08x\n", pre.stage, unsigned(stageSeed));
+    }
+    // A lobby match (net->feed): what its spectators need goes from the game thread to its GameProcess (linkFeed),
+    // which passes it to the launcher's FeedLink: MEET now, before netplay's frame 0; then this player's own input of
+    // every frame as netplay ran it, the state's checkpoints (CHECK) and, on the way out, END
+    std::unique_ptr<feed::Writer> feedOut;
+    uint64_t feedNext = 0;  // the next frame whose own input goes out
+    auto sendFeed = [&](bool flush) {
+        if (!feedOut)
+            return;
+        const QByteArray b = feedOut->take(flush);
+        if (!b.isEmpty())
+            post([this, generation, b] { emit linkFeed(b, generation); });
+    };
+    if (link && net->feed && !watch && pre.done && !stop_.load()) {
+        feedOut = std::make_unique<feed::Writer>(net->side);
+        const uint32_t words[feed::kMeetWords] = {feed::kFormat, kNetSync, uint32_t(preroll), stageSeeded ? 1u : 0u,
+                                                  uint32_t(net->delay)};
+        feedOut->meet(stageSeeded ? stageSeed : 0, words);
+        sendFeed(true);
+        note(QStringLiteral("spectator feed: on"));
     }
 
     auto present = [&]() {
@@ -727,15 +1258,22 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
         }
     };
 
-    uint64_t frame = 0;
+    uint64_t frame = net ? 0 : preroll;  // local play goes on from its start; netplay counts its own frames from 0
     double bestArt = 0;
     QImage bestImg;
     auto next = Clock::now();
     bool wasPaused = false;
-    bool playerStarted = false;  // local play: a player pressed START, the boot's BLOCK presses are over
+
+    // local Versus: a random stage, held for a second from the first START (StageRam); Arcade keeps the game's ladder
+    const StageRam* localStage = versus ? stageRam : nullptr;
+    const SelectClock* selectClock = preview ? nullptr : SelectClockFor(set);  // only a player picks (SelectClock)
+    uint16_t localStageValue = 0;
+    uint64_t localStageUntil = 0;
+    bool localStageHeld = false;
     int statsTick = 0, maxRollback = 0, rolledThisTick = 0, deepestRollback = 0;
     uint64_t rolledTotal = 0;
-    std::map<uint64_t, uint32_t> pendingHash;
+    std::map<uint64_t, std::pair<uint32_t, int>> pendingHash;  // a checkpoint: the hash, the stage word (-1: none)
+    int remoteSync = kNetSync;  // the other game's netplay version, from the top bits of its inputs
     bool started = !net;
     QString lastStatus;
     // link: the match's result, read from the round wins on frames shown (a rollback runs a frame again before it is)
@@ -746,6 +1284,41 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
     bool resultSaid = false, inMatchSaid = false;
     Clock::time_point resultAt;
     const QString matchKey = link ? QStringLiteral(" match=") + net->match : QString();
+    // the result: a player's 2 wins standing kResultFrames frames (MK1 marks a player who lost a round without a win
+    // of their own as 255: no wins). A player reads it on the frames shown, a spectator on every frame (all final)
+    auto readResult = [&](uint64_t f) {
+        if (!rounds || resultSaid)
+            return;
+        uint8_t ra = 0, rb = 0;
+        core.readRam(rounds->p1, &ra, 1);
+        core.readRam(rounds->p2, &rb, 1);
+        const int a = ra <= 3 ? ra : 0, b = rb <= 3 ? rb : 0;
+        const int w = a >= 2 && a > b ? 1 : b >= 2 && b > a ? 2 : 0;
+        if (w != 0 && w == resultWinner) {
+            if (++resultFrames >= kResultFrames) {
+                resultSaid = true;
+                resultAt = Clock::now();
+                note(QStringLiteral("result at frame %1").arg(f));
+                say(QStringLiteral("result winner=%1 p1_rounds=%2 p2_rounds=%3").arg(w).arg(a).arg(b) + matchKey);
+            }
+        } else {
+            resultWinner = w;
+            resultFrames = w ? 1 : 0;
+        }
+    };
+    // a watched match (MK3D's spectator: its netplay.cpp WaitForFeed and FastForward): whether its inputs ran out
+    // (then it waits for kWatchLead more), whether it runs unseen to catch up, its own checkpoints waiting for the
+    // players' CHECKs
+    bool rebuffer = true, fast = false;
+    QElapsedTimer dry, endWait, watchStats;
+    Clock::time_point fastSince;
+    uint64_t fastFrom = 0;
+    std::map<uint64_t, uint32_t> myChecks;
+    int checksMatched = 0, checksHalf = 0;
+    if (watch && !stop_.load() && pre.done) {
+        inMatchSaid = true;
+        say(QStringLiteral("in_match") + matchKey);
+    }
 
     while (!stop_.load()) {
         // the server's park: the match's end plays a few seconds after the result, then this game goes
@@ -760,9 +1333,9 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
                 fail(generation, err);
                 break;
             }
-            frame = 0;
-            playerStarted = false;
+            localStageHeld = false;
             unlockLater = UnlockHidden(core, set) == Unlock::NotYet;
+            frame = RunPreroll(core, set, false, std::nullopt, unlockLater, unlockAfterBoot, stop_).frames;
             audio.clear();
             next = Clock::now();
         }
@@ -780,22 +1353,26 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
             if (unlockLater && frame == kUnlockFrame)
                 unlockAfterBoot();
             uint16_t p1 = 0, p2 = 0;
-            if (!preview) {
-                const uint16_t raw1 = input_->padState(0), raw2 = versus ? input_->padState(1) : 0;
-                // from a player's first START on, the game is theirs: the boot's BLOCK presses below would pick the
-                // fighter under the cursor on the select screen (and UMK3's mode) for them
-                if ((raw1 | raw2) & pad::Start)
-                    playerStarted = true;
+            if (trainer) {
+                trainer->pads(FoldRun(input_->padState(0), hasRun), FoldRun(input_->padState(1), hasRun), p1, p2);
+            } else if (!preview) {
+                const uint16_t raw1 = FoldRun(input_->padState(0), hasRun);
+                const uint16_t raw2 = versus ? FoldRun(input_->padState(1), hasRun) : 0;
                 p1 = coins[0].apply(raw1);
                 p2 = versus ? coins[1].apply(raw2) : 0;
+                if (localStage && !localStageHeld && (coins[0].began() || coins[1].began())) {
+                    localStageHeld = true;
+                    localStageValue = StageFor(*localStage, QRandomGenerator::global()->generate());
+                    localStageUntil = frame + 60;
+                }
             }
-            // every boot, not only a first one: battery RAM saved before the game had restored its settings (a
-            // preview stopped early) brings the CMOS screen back, and nothing else would press past it. That screen
-            // is up within 2 s (MK1 and MK2 at once, MK3 and UMK3 at frame 116), so the presses of the first 5 s
-            // (frames 120 and 270) stay whatever the player does; no game takes a START that early
-            const uint16_t boot = playerStarted && frame >= 300 ? 0 : BootPilot(frame, true);
-            core.setPads(p1 | boot, p2 | boot);
+            core.setPads(p1, p2);
             core.runFrame(true);
+            if (trainer)
+                trainer->afterFrame();
+            HoldSelectClock(core, selectClock);
+            if (localStageHeld && frame < localStageUntil && readWord(localStage->stage) != localStageValue)
+                writeStage(localStageValue);  // the game sets the word as it starts: this one stands
             present();
             putAudio();
             if (preview && frame % 110 == 55) {
@@ -808,12 +1385,170 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
                 }
             }
             frame++;
+        } else if (watch) {
+            const uint64_t f = frame;  // the next frame to run, netplay's numbering
+            const uint64_t have = wf->ready(), over = wf->over();
+            if (!(have > f && (!rebuffer || have >= f + kWatchLead || have >= over))) {
+                if (f >= over) {
+                    // no frame from here on can come: the players' games stopped here. Online Practice ends so
+                    if (sparring) {
+                        note(QStringLiteral("the players' practice ended at frame %1").arg(f));
+                        say(QStringLiteral("sparring_over") + matchKey);
+                        linkByItself = true;
+                        break;
+                    }
+                    if (!resultSaid) {
+                        note(QStringLiteral("the players' match ended at frame %1, before its result").arg(f));
+                        say(QStringLiteral("disconnected") + matchKey);
+                        fail(generation, QStringLiteral("The match ended early: a player left it."));
+                        linkByItself = true;
+                        break;
+                    }
+                    // its end has played as far as the players' games went: the park (endWatch) ends it
+                    if (park_.load()) {
+                        note(QStringLiteral("parked at the end of the players' feed"));
+                        break;
+                    }
+                    if (!endWait.isValid())
+                        endWait.start();
+                    if (endWait.elapsed() > 20000) {
+                        linkByItself = true;
+                        break;
+                    }
+                    Sleep(5);
+                    continue;
+                }
+                if (!dry.isValid())
+                    dry.start();
+                rebuffer = true;
+                if (dry.elapsed() > kWatchDryMs) {
+                    note(QStringLiteral("no inputs from the players for %1 s at frame %2").arg(kWatchDryMs / 1000).arg(f));
+                    if (!resultSaid) {
+                        say(QStringLiteral("disconnected") + matchKey);
+                        fail(generation, QStringLiteral("The players' inputs stopped coming."));
+                    }
+                    linkByItself = true;
+                    break;
+                }
+                Sleep(1);
+                next = Clock::now();
+                continue;
+            }
+            dry.invalidate();
+            rebuffer = false;
+            // far behind the players (a viewer who came late): every frame runs unseen, unheard and unpaced until it
+            // is close to them again, so the match comes on where the players are; the screen says how far it got
+            const uint64_t behind = have - f;
+            if (!fast && behind > kFastFrom) {
+                fast = true;
+                fastSince = Clock::now();
+                fastFrom = f;
+                audio.clear();
+                note(QStringLiteral("%1 frames behind the players: catching up unseen").arg(behind));
+            } else if (fast && behind < kFastUntil) {
+                fast = false;
+                const qint64 ms =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - fastSince).count();
+                note(QStringLiteral("caught up with the players in %1 ms: frames %2 to %3, %4 behind them")
+                         .arg(ms).arg(fastFrom).arg(f).arg(behind));
+                say(QStringLiteral("caught_up frames=%1 ms=%2").arg(f - fastFrom).arg(ms) + matchKey);
+                next = Clock::now();
+                watchStats.invalidate();  // the screen says so at once
+            }
+            uint16_t p1 = 0, p2 = 0;
+            wf->inputs(f, 1, &p1, &p2);
+            NetFrame(core, preroll, f, p1, p2, !fast);
+            if (f % feed::kCheckEvery == 0) {
+                std::vector<uint8_t> s(stateSize);
+                const uint32_t len = core.saveState(s.data(), stateSize);
+                const uint32_t h = Fnv(s.data(), len);
+                myChecks[f] = h;
+                logHash(f, h, stageRam ? int(readWord(stageRam->stage)) : -1);
+            }
+            // its checkpoints against both players' own (CHECK): one that differs is out of step
+            bool desynced = false;
+            uint64_t desyncAt = 0;
+            for (auto it = myChecks.begin(); it != myChecks.end() && !desynced;) {
+                int settled = 0, theirs = 0;
+                for (int side = 0; side < 2; side++) {
+                    uint32_t h = 0;
+                    if (wf->check(side, it->first, h)) {
+                        settled++;
+                        theirs++;
+                        if (h != it->second) {
+                            desynced = true;
+                            desyncAt = it->first;
+                            note(QStringLiteral("out of step with player %1 at frame %2: %3 here, %4 there")
+                                     .arg(side + 1).arg(it->first).arg(it->second, 8, 16, QLatin1Char('0'))
+                                     .arg(h, 8, 16, QLatin1Char('0')));
+                        }
+                    } else {
+                        const feed::WatchFeed::End e = wf->end(side);
+                        if (e.have && e.frames <= it->first + feed::kCheckAfter)
+                            settled++;  // that player's game stopped before it sent this one
+                    }
+                }
+                if (desynced)
+                    break;
+                if (settled == 2) {
+                    if (theirs == 2)
+                        checksMatched++;
+                    else if (theirs == 1)
+                        checksHalf++;
+                    it = myChecks.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            if (desynced) {
+                say(QStringLiteral("desync frame=%1").arg(desyncAt) + matchKey);
+                fail(generation, QStringLiteral("The watched match went out of step with the players' games at frame "
+                                                "%1.").arg(desyncAt));
+                linkByItself = true;
+                break;
+            }
+            readResult(f);
+            if (!fast) {
+                present();
+                putAudio();
+            }
+            frame = f + 1;
+            if (!watchStats.isValid() || watchStats.elapsed() >= (fast ? 100 : 500)) {
+                watchStats.start();
+                const int pct =
+                    fast ? int(std::min<uint64_t>(99, (f + 1 - fastFrom) * 100 / std::max<uint64_t>(1, have - fastFrom)))
+                         : -1;
+                const QString status = fast ? QStringLiteral("Catching up") : QStringLiteral("Watching");
+                post([this, generation, pct, status] {
+                    if (generation != generation_.load())
+                        return;
+                    netStatus_ = status;
+                    catchUp_ = pct;
+                    emit netChanged();
+                });
+            }
+            if (fast)
+                continue;  // unpaced
+            // the board's rate; a little faster while further behind than the feed's bursts explain, so a stall is
+            // made up for and the match stays live
+            next += std::chrono::duration_cast<Clock::duration>(period * (behind > 3 * kWatchLead ? 0.97 : 1.0));
+            const auto now = Clock::now();
+            if (now - next > std::chrono::milliseconds(150))
+                next = now;
+            pacer.until(next);
+            continue;
         } else {
             gekko_network_poll(gekko);
-            uint16_t mine = test                    ? Scripted(net->side, frame)
-                            : !net->autoplay.empty() ? Autoplay(net->autoplay, net->side, frame)
-                                                     : input_->padState(0);
-            mine = coins[0].apply(mine);
+            // nothing goes in before the match has started: GekkoNet drops those inputs, so a START pressed while
+            // waiting for the other player played its coins into nothing and was lost
+            uint16_t mine = 0;
+            if (started) {
+                mine = test                    ? Scripted(net->side, frame)
+                       : !net->autoplay.empty() ? Autoplay(net->autoplay, net->side, frame)
+                                                : FoldRun(input_->padState(0), hasRun);
+                mine = coins[0].apply(mine);
+            }
+            mine = uint16_t((mine & kPadMask) | (kNetSync << kSyncShift));
             gekko_add_local_input(gekko, localHandle, &mine);
 
             int count = 0;
@@ -849,20 +1584,26 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
                     break;
                 case GekkoDesyncDetected: {
                     const auto d = sev[i]->data.desynced;
+                    // the other game's netplay version, from its inputs: another one explains it
+                    const bool otherVersion = remoteSync != kNetSync;
                     if (testLog)
                         fprintf(testLog, "DESYNC frame %d local %08x remote %08x\n", d.frame, d.local_checksum,
                                 d.remote_checksum);
                     if (link) {
                         linkByItself = true;
-                        note(QStringLiteral("desync at frame %1: local %2, remote %3")
+                        note(QStringLiteral("desync at frame %1: local %2, remote %3; netplay version %4, theirs %5")
                                  .arg(d.frame)
                                  .arg(d.local_checksum, 8, 16, QLatin1Char('0'))
-                                 .arg(d.remote_checksum, 8, 16, QLatin1Char('0')));
+                                 .arg(d.remote_checksum, 8, 16, QLatin1Char('0'))
+                                 .arg(kNetSync)
+                                 .arg(remoteSync));
                         if (!resultSaid)
                             say(QStringLiteral("desync frame=%1").arg(d.frame) + matchKey);
                     }
                     if (!link || !resultSaid)
-                        fail(generation, QStringLiteral("The two games went out of step at frame %1").arg(d.frame));
+                        fail(generation, otherVersion ? OtherVersionText(remoteSync)
+                                                      : QStringLiteral("The two games went out of step at frame %1")
+                                                            .arg(d.frame));
                     stop_ = true;
                     break;
                 }
@@ -889,49 +1630,51 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
                 case GekkoAdvanceEvent: {
                     const uint16_t* in = reinterpret_cast<const uint16_t*>(e->data.adv.inputs);
                     const uint64_t f = uint64_t(e->data.adv.frame);
-                    const uint16_t boot = BootPilot(preroll + f, true);
-                    core.setPads(in[0] | boot, in[1] | boot);
+                    remoteSync = (in[net->side == 1 ? 1 : 0] >> kSyncShift) & 0xF;
                     const bool real = !e->data.adv.rolling_back;
-                    core.runFrame(real);
+                    if (real && link && f == 120)
+                        note(QStringLiteral("netplay version %1, the other game's %2").arg(kNetSync).arg(remoteSync));
+                    NetFrame(core, preroll, f, in[0], in[1], real);
+                    // the spectators' feed: this player's own input as the frame ran, from its first run (netplay
+                    // never predicts it, so every run of the frame has the same)
+                    if (feedOut && f == feedNext) {
+                        feedOut->own(in[net->side - 1]);
+                        feedNext++;
+                    }
                     // a checkpoint's hash is kept from the frame's last run (a rollback runs it again with the
                     // other player's real input) and written once no rollback can reach it any more
-                    if (testLog && f % 300 == 0) {
+                    if ((testLog || hashLog || feedOut) && f % feed::kCheckEvery == 0) {
                         std::vector<uint8_t> s(stateSize);
                         const uint32_t len = core.saveState(s.data(), stateSize);
-                        pendingHash[f] = Fnv(s.data(), len);
+                        pendingHash[f] = {Fnv(s.data(), len), stageRam ? int(readWord(stageRam->stage)) : -1};
                     }
-                    if (real && rounds && !resultSaid) {
-                        uint8_t ra = 0, rb = 0;
-                        core.readRam(rounds->p1, &ra, 1);
-                        core.readRam(rounds->p2, &rb, 1);
-                        // MK1 marks a player who lost a round without a win of their own as 255: no wins
-                        const int a = ra <= 3 ? ra : 0, b = rb <= 3 ? rb : 0;
-                        const int w = a >= 2 && a > b ? 1 : b >= 2 && b > a ? 2 : 0;
-                        if (w != 0 && w == resultWinner) {
-                            if (++resultFrames >= kResultFrames) {
-                                resultSaid = true;
-                                resultAt = Clock::now();
-                                note(QStringLiteral("result at frame %1").arg(f));
-                                say(QStringLiteral("result winner=%1 p1_rounds=%2 p2_rounds=%3").arg(w).arg(a).arg(b) +
-                                    matchKey);
-                            }
-                        } else {
-                            resultWinner = w;
-                            resultFrames = w ? 1 : 0;
-                        }
-                    }
+                    if (real)
+                        readResult(f);
                     if (real) {
                         present();
                         putAudio();
+                        if (test && net->side == 1 && !net->testShots.isEmpty() && f % 300 == 0) {
+                            QImage shot(core.width(), core.height(), QImage::Format_RGB32);
+                            for (int y = 0; y < core.height(); y++)
+                                memcpy(shot.scanLine(y), core.video() + size_t(y) * core.pitch(), size_t(core.width()) * 4);
+                            shot.save(net->testShots + QStringLiteral("/frame%1.png").arg(f));
+                        }
                         for (auto it = pendingHash.begin(); it != pendingHash.end();) {
-                            if (f >= it->first + 40) {
-                                fprintf(testLog, "frame %llu state %08x\n", (unsigned long long)it->first, it->second);
-                                fflush(testLog);
+                            if (f >= it->first + feed::kCheckAfter) {
+                                if (testLog) {
+                                    fprintf(testLog, "frame %llu state %08x stage %d\n", (unsigned long long)it->first,
+                                            it->second.first, it->second.second);
+                                    fflush(testLog);
+                                }
+                                logHash(it->first, it->second.first, it->second.second);
+                                if (feedOut)
+                                    feedOut->check(it->first, it->second.first);
                                 it = pendingHash.erase(it);
                             } else {
                                 ++it;
                             }
                         }
+                        sendFeed(false);
                         frame = f + 1;
                     } else {
                         rolled++;
@@ -993,6 +1736,18 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
             if (generation == generation_.load())
                 emit ended(QStringLiteral("test finished"));
         });
+    // the spectators' feed ends with the game: after its result (a park), or not (the other gone, out of step, left)
+    if (feedOut) {
+        feedOut->end(resultSaid);
+        sendFeed(true);
+        note(QStringLiteral("spectator feed: %1 frames").arg(feedOut->frames()));
+    }
+    if (watch && frame > 0) {
+        note(QStringLiteral("watched %1 frames: %2 checkpoints matched both players' games, %3 one player's")
+                 .arg(frame).arg(checksMatched).arg(checksHalf));
+        say(QStringLiteral("watched frames=%1 checks=%2 half=%3").arg(frame).arg(checksMatched).arg(checksHalf) +
+            matchKey);
+    }
 
     // the attract mode's most colourful moment becomes the game's card, when it beats the one kept so far
     if (preview && !bestImg.isNull()) {
