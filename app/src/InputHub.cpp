@@ -1,6 +1,7 @@
 #include "InputHub.h"
 
 #include "EmuCore.h"
+#include "LatencyProbe.h"
 #include "Settings.h"
 
 #include <QDateTime>
@@ -265,6 +266,8 @@ void InputHub::updatePads()
         p[0] = p[1] = 0;  // the menus have the controllers (an online game runs on under its pause menu)
     pads_[0].store(p[0]);
     pads_[1].store(p[1]);
+    if (LatencyProbe* probe = LatencyProbe::instance())
+        probe->padsSeen(p[0]);
 }
 
 void InputHub::poll()

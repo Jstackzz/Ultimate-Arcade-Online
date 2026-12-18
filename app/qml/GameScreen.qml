@@ -152,6 +152,7 @@ Item {
 
     GameView {
         id: view
+        objectName: "gameView"   // --latency-test finds it
         session: emu
         filtered: appSettings.smooth
         readonly property real aspect: appSettings.scaleMode === "stretch" ? root.width / root.height

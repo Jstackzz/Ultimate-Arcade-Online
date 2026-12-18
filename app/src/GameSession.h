@@ -24,7 +24,7 @@ class WatchFeed;
 // the newest picture, from the game thread to the renderer
 class FrameBox {
 public:
-    void put(const uint8_t* src, int w, int h, int pitch);
+    quint64 put(const uint8_t* src, int w, int h, int pitch);  // its serial
     // copies the picture when it is newer than serial; false when nothing new came
     bool take(QImage& out, quint64& serial);
 

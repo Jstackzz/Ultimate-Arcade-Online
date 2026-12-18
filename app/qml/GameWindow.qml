@@ -11,6 +11,7 @@ Window {
     property var app           // the launcher's window
     property string set
     property string mode: "arcade"
+    property bool testActive: false   // --latency-test: plays on as the active window does, focus or not
     readonly property var screenItem: loader.item   // the GameScreen, while a game is on
     readonly property string gameTitle: {
         const g = library.games.find(g => g.set === set)
@@ -102,14 +103,14 @@ Window {
         id: settleTimer
         interval: 1500
         onTriggered: {
-            if (gw.lostWhileSettling && !gw.active && gw.visible && gw.screenItem) gw.screenItem.focusLost()
+            if (gw.lostWhileSettling && !gw.active && !gw.testActive && gw.visible && gw.screenItem) gw.screenItem.focusLost()
             gw.lostWhileSettling = false
         }
     }
     function settle() { lostWhileSettling = false; settleTimer.restart() }
     onVisibilityChanged: settle()
     onActiveChanged: {
-        if (active || !visible || !screenItem) return
+        if (active || !visible || !screenItem || testActive) return
         if (settleTimer.running) lostWhileSettling = true
         else screenItem.focusLost()
     }
@@ -155,7 +156,7 @@ Window {
                     app: gw.app
                     set: gw.set
                     mode: gw.mode
-                    windowActive: gw.active
+                    windowActive: gw.active || gw.testActive
                     unit: scaler.f
                 }
             }

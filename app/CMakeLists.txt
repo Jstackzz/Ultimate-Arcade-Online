@@ -31,6 +31,7 @@ qt_add_executable(MKArcade WIN32
     src/GameView.cpp src/GameView.h
     src/InputHub.cpp src/InputHub.h
     src/InputTest.cpp src/InputTest.h
+    src/LatencyProbe.cpp src/LatencyProbe.h
     src/Library.cpp src/Library.h
     src/Settings.cpp src/Settings.h
     src/Updater.cpp src/Updater.h
@@ -101,7 +102,7 @@ qt_add_qml_module(MKArcade
 
 target_link_libraries(MKArcade PRIVATE
     Qt6::Quick Qt6::QuickControls2 Qt6::Gui Qt6::Network
-    SDL3::SDL3-static GekkoNet winmm)
+    SDL3::SDL3-static GekkoNet winmm d3d11 dxgi)
 target_compile_definitions(MKArcade PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN MKA_VERSION="${PROJECT_VERSION}")
 set_target_properties(MKArcade PROPERTIES OUTPUT_NAME UltimateArcade)
 

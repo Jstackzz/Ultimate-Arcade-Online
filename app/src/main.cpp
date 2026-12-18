@@ -50,6 +50,7 @@
 #include "GameView.h"
 #include "InputHub.h"
 #include "InputTest.h"
+#include "LatencyProbe.h"
 #include "Library.h"
 #include "Settings.h"
 #include "Updater.h"
@@ -78,6 +79,8 @@
 #include <functional>
 #include <memory>
 #include <vector>
+
+#include <windows.h>
 
 static int NetTest(QGuiApplication& app, const QStringList& args)
 {
@@ -224,6 +227,23 @@ int main(int argc, char* argv[])
     font.setPixelSize(18);
     app.setFont(font);
 
+    // development: --latency-test set=umk3 [presses=10] [out=<csv>] [fullscreen=1]: Arcade on that game, its window
+    // 1600x900 (or full screen) and kept on top, a virtual controller pressed by a script, and how long each press
+    // took to reach the screen printed (LatencyProbe.h); then the app quits. The PC's own controllers are left out
+    std::unique_ptr<LatencyProbe> probe;
+    QMap<QString, QString> probeArgs;
+    if (args.contains(QStringLiteral("--latency-test"))) {
+        for (const QString& a : args)
+            if (a.contains('='))
+                probeArgs[a.section('=', 0, 0)] = a.section('=', 1);
+        LatencyProbe::Options o;
+        o.set = probeArgs.value("set", "umk3");
+        o.out = probeArgs.value("out");
+        o.presses = probeArgs.value("presses", "10").toInt();
+        probe.reset(LatencyProbe::create(o));
+    }
+    const bool probeFull = probe && probeArgs.value("fullscreen") == QLatin1String("1");
+
     Settings settings;
     InputHub input;
     Training training(&settings);
@@ -249,7 +269,7 @@ int main(int argc, char* argv[])
         const int i = args.indexOf(QLatin1String(name));
         return i >= 0 && i + 1 < args.size() ? args.at(i + 1) : fallback;
     };
-    if (shotAt >= 0 && !realWindow) {
+    if ((shotAt >= 0 && !realWindow) || (probe && !probeFull)) {
         settings.overrideFullscreen(false);
         const QStringList size = arg("--size", QStringLiteral("1600x900")).split('x');
         if (size.size() == 2)
@@ -268,6 +288,67 @@ int main(int argc, char* argv[])
                      [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     engine.loadFromModule("MKArcade", "Main");
 
+    if (probe && !engine.rootObjects().isEmpty()) {
+        auto* win = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        if (!probeFull)
+            win->resize(1600, 900);
+        settings.setVolume(0);
+        probe->attachPad();
+        probe->finished = [win](int) { QMetaObject::invokeMethod(win, "quitApp"); };
+        const QString set = probeArgs.value("set", "umk3");
+        // the launcher in front and active, as a player has it when they choose a mode: a test started from the
+        // background may not take the foreground, so it joins the foreground window's input for a moment (the window
+        // that was in front gets it back at the end). Started from the launcher in front, the game's window comes up
+        // in front too (a window that opened behind others had the threaded render loop stall)
+        static HWND before = nullptr;
+        QTimer::singleShot(800, win, [win] {
+            const HWND hwnd = reinterpret_cast<HWND>(win->winId());
+            before = GetForegroundWindow();
+            const DWORD fgThread = before ? GetWindowThreadProcessId(before, nullptr) : 0;
+            const DWORD me = GetCurrentThreadId();
+            if (fgThread && fgThread != me)
+                AttachThreadInput(me, fgThread, TRUE);
+            SetForegroundWindow(hwnd);
+            SetFocus(hwnd);
+            if (fgThread && fgThread != me)
+                AttachThreadInput(me, fgThread, FALSE);
+        });
+        QTimer::singleShot(1500, win, [win, set] {
+            QMetaObject::invokeMethod(win, "startGame", Q_ARG(QVariant, QVariant(set)),
+                                      Q_ARG(QVariant, QVariant(QStringLiteral("arcade"))));
+        });
+        QTimer::singleShot(2000, win, [win, &probe] {
+            QQuickWindow* g = nullptr;
+            for (QWindow* w : QGuiApplication::allWindows())
+                if (w != win && w->objectName() == QLatin1String("gameWindow") && w->isVisible())
+                    g = qobject_cast<QQuickWindow*>(w);
+            if (!g) {
+                fprintf(stdout, "latency: no game window\n");
+                QMetaObject::invokeMethod(win, "quitApp");
+                return;
+            }
+            const HWND hwnd = reinterpret_cast<HWND>(g->winId());
+            g->setProperty("testActive", true);  // plays on without the focus (a person may click elsewhere)
+            // and stays on top of a person's own windows, for the desktop to show it (Win32: Qt's flag remakes it)
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            probe->finished = [win, hwnd](int) {
+                SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                if (before && IsWindow(before))
+                    SetForegroundWindow(before);
+                QMetaObject::invokeMethod(win, "quitApp");
+            };
+            QTimer::singleShot(1500, win, [win, g, &probe] {
+                auto* view = g->findChild<QQuickItem*>(QStringLiteral("gameView"));
+                if (!view) {
+                    fprintf(stdout, "latency: no game view\n");
+                    QMetaObject::invokeMethod(win, "quitApp");
+                    return;
+                }
+                probe->watch(g, view);
+                probe->start();
+            });
+        });
+    }
     if (shotAt >= 0 && !engine.rootObjects().isEmpty()) {
         auto* win = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
         const QStringList size = arg("--size", realWindow ? QString() : QStringLiteral("1600x900")).split('x');

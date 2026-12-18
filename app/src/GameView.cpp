@@ -1,8 +1,11 @@
 #include "GameView.h"
 
 #include "GameSession.h"
+#include "LatencyProbe.h"
 
 #include <QQuickWindow>
+
+#include <QSGSimpleRectNode>
 #include <QSGSimpleTextureNode>
 
 GameView::GameView(QQuickItem* parent) : QQuickItem(parent) { setFlag(ItemHasContents, true); }
@@ -67,5 +70,18 @@ QSGNode* GameView::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
     }
     node->setFiltering(filtered_ ? QSGTexture::Linear : QSGTexture::Nearest);
     node->setRect(boundingRect());
+    // --latency-test: the frame's number as a colour in the corner, read back from the desktop
+    LatencyProbe* probe = LatencyProbe::instance();
+    if (probe && probe->marks(window())) {
+        auto* mark = static_cast<QSGSimpleRectNode*>(node->firstChild());
+        if (!mark) {
+            mark = new QSGSimpleRectNode;
+            mark->setRect(0, 0, LatencyProbe::kMarkSize, LatencyProbe::kMarkSize);
+            node->appendChildNode(mark);
+        }
+        mark->setColor(LatencyProbe::markColor(serial_));
+        if (fresh)
+            probe->synced(serial_);
+    }
     return node;
 }

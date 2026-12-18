@@ -2,6 +2,7 @@
 
 #include "EmuCore.h"
 #include "InputHub.h"
+#include "LatencyProbe.h"
 #include "Settings.h"
 #include "Training.h"
 #include "online/ArcadeFeed.h"
@@ -66,7 +67,7 @@ struct NetConfig {
 
 // ---------------------------------------------------------------------------------------------------------- FrameBox
 
-void FrameBox::put(const uint8_t* src, int w, int h, int pitch)
+quint64 FrameBox::put(const uint8_t* src, int w, int h, int pitch)
 {
     QMutexLocker lock(&m_);
     if (img_.width() != w || img_.height() != h)
@@ -78,7 +79,7 @@ void FrameBox::put(const uint8_t* src, int w, int h, int pitch)
         for (int x = 0; x < w; x++)
             d[x] = s[x] | 0xFF000000u;
     }
-    serial_++;
+    return ++serial_;
 }
 
 bool FrameBox::take(QImage& out, quint64& serial)
@@ -1064,6 +1065,10 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
     const int samplesPerFrame = int(core.sampleRate() / fps);
     Pacer pacer;
     CoinPilot coins[2];
+    // --latency-test (LatencyProbe.h): local play's frames are timed, and the frames after each press played again
+    LatencyProbe* probe = !preview && !net ? LatencyProbe::instance() : nullptr;
+    if (probe)
+        probe->setFrameRate(fps);
 
     // A watched match: both players' games say how they started (MEET) once their power-on and join are done, before
     // netplay's frame 0. This game starts as theirs did (the same power-on, join and the stage from their seed, below),
@@ -1245,8 +1250,9 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
         note(QStringLiteral("spectator feed: on"));
     }
 
+    quint64 shownSerial = 0;  // the last frame handed over (FrameBox's serial)
     auto present = [&]() {
-        frames_.put(core.video(), core.width(), core.height(), core.pitch());
+        shownSerial = frames_.put(core.video(), core.width(), core.height(), core.pitch());
         if (!test)
             emit frameReady();
     };
@@ -1369,6 +1375,8 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
                 }
             }
             core.setPads(p1, p2);
+            if (probe)
+                probe->beforeFrame(core, frame, p1, p2);
             core.runFrame(true);
             if (trainer)
                 trainer->afterFrame();
@@ -1376,6 +1384,8 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
             if (localStageHeld && frame < localStageUntil && readWord(localStage->stage) != localStageValue)
                 writeStage(localStageValue);  // the game sets the word as it starts: this one stands
             present();
+            if (probe)
+                probe->afterFrame(core, frame, shownSerial, [&] { HoldSelectClock(core, selectClock); });
             putAudio();
             if (preview && frame % 110 == 55) {
                 const double s = Colorfulness(core.video(), core.width(), core.height(), core.pitch());
