@@ -15,14 +15,17 @@ GETTING STARTED
    in SETTINGS, LIBRARY.
 3. Double-click UltimateArcade.exe.
 
-Nothing else needs installing: everything the app needs is in this folder.
+Nothing else needs installing: everything the app needs is in this folder. Each game you start plays in a program of
+its own, UltimateArcadeGame.exe, in its own window and taskbar entry (for streaming: OBS's Window Capture or Game
+Capture can pick the game's window alone). The menus stay where they were; the controllers work only in the one you
+are playing in.
 
 The first time, Windows may say "Windows protected your PC". The app is not signed with a paid certificate, which is
 all that message means: click "More info", then "Run anyway". (On Windows 11 with Smart App Control turned on, Windows
 blocks apps that are not signed and gives no "Run anyway".)
 
 The first time you play online, Windows Firewall asks about UltimateArcade: click "Allow", or online matches may not
-connect.
+connect. The first Direct Connect asks about UltimateArcadeGame the same way.
 
 
 CONTROLS

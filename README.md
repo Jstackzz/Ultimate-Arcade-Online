@@ -42,7 +42,8 @@ What is done in more detail, the releases and the plans: [docs/ROADMAP.md](docs/
 tools\build.cmd
 ```
 
-builds the core and the app into `build\Release` and puts the Qt runtime beside `build\Release\app\UltimateArcade.exe`.
+builds the core and the app (`UltimateArcade.exe`, the launcher, and `UltimateArcadeGame.exe`, the program each game plays
+in) into `build\Release` and puts the Qt runtime beside them in `build\Release\app`.
 Then `powershell -File tools\package.ps1` makes the players' zip, `dist\Ultimate-Arcade-Online-<version>-windows.zip`: the
 app, the core, the Qt and Visual C++ runtimes (nothing to install), an empty `roms` folder, a readme
 (`tools\package\README.txt`) and the licenses. Players unzip it, add their ROM sets and double-click `UltimateArcade.exe`.
@@ -54,9 +55,14 @@ itself). Toolchain and sources: [docs/SETUP.md](docs/SETUP.md).
 Start `UltimateArcade.exe`. The ROM folder defaults to the `UMKL` folder on the Desktop (or `roms` beside the app); change it
 in Settings, LIBRARY. Needed: `mk.zip`, `mk2.zip`, `mk3.zip`, `umk3.zip` (MAME or FBNeo sets; the core finds ROMs by
 CRC, whatever their names). The menus (the launcher) are a window, as the MK3D launcher is, and it opens where it was last time.
-A game opens in its own window, full screen on the launcher's monitor, with its own taskbar entry: Alt+Tab goes back
-to the launcher while the game runs (to see who is online and so on), and its "back to the game" banner or choosing the
-game's mode again comes back. A game you play alone pauses when you leave its window; an online match keeps running.
+A game opens in a program of its own, `UltimateArcadeGame.exe`, which the launcher starts: its window is full screen on
+the launcher's monitor, with its own taskbar entry, icon and title (so OBS's Window Capture or Game Capture can take the
+game alone), and if it ever crashes the launcher stays and says so. Alt+Tab goes back to the launcher while the game
+runs (to see who is online and so on), and its "back to the game" banner or choosing the game's mode again comes back.
+The controllers work only in the program you are playing in: while a game is open the launcher ignores them, except
+while the launcher is in front and the game is one you play alone (it is paused then); an online match keeps them even
+when its window is not the active one. Mouse and keyboard go to the window in front.
+How the two programs work together: [docs/GAME-PROCESS.md](docs/GAME-PROCESS.md). A game you play alone pauses when you leave its window; an online match keeps running.
 Closing the game's window quits a local game to the menu, and in an online match opens the pause menu (LEAVE MATCH).
 When a game is over its window closes and the launcher comes forward. Settings, DISPLAY changes the launcher (Menus)
 and the games between full screen and a window, F11 or Alt+Enter switches the window you are in, and a game in a window
@@ -167,7 +173,14 @@ UltimateArcade.exe --net-test set=mk2 side=2 port=7401 peer=127.0.0.1:7403 delay
 `UltimateArcade.exe --shot out.png --nav start,down,accept` presses menu buttons and saves the window as a picture (with
 `QSG_RENDER_LOOP=basic` when the window may be behind others, or its transitions never finish). Other steps:
 `wait:<ms>`, `key:<name>` (a key a player presses in a game), `type:<text>` (typed into the on-screen keyboard) and
-`snap:<name>` (a picture part-way, `out-<name>.png`).
+`snap:<name>` (a picture part-way, `out-<name>.png`). While a game is open the game's program saves its window too
+(`out-game.png`), and the steps go to the window in front, as a player's presses would; `focus:launcher|game`,
+`g`-prefixed mouse steps (`gclick:x,y`) for the game's window, and with `--vpad` a virtual controller in both programs
+(`vpad:a`; `MKA_INPUT_LOG=1` prints what each program made of it).
+
+`UltimateArcade.exe --latency-test set=umk3 presses=12` starts Arcade from the launcher as a player does and measures,
+in the game's program, how long a controller press takes to reach the screen, stage by stage (the game's own lag
+frames apart from the app's): docs/GAME-PROCESS.md.
 
 A whole online match on this PC, against a local copy of the server (fresh database and certificate):
 
@@ -211,13 +224,16 @@ python -I tools/py/spectate_test.py koth <UltimateArcade.exe> <mk3d-rollback> <w
 ```
 core/          arcade_fbneo.dll: FBNeo's emulation core with only the Midway TMS34010 drivers, its headless front end,
                and mka_core.cpp (whole-machine states in memory for rollback, the ROM tables)   [FB Neo license]
-app/src/       UltimateArcade.exe: EmuCore (loads the DLL), GameSession (game thread, sound, pacing, GekkoNet netplay, the
-               online match's join, result and status lines), GameView (the picture in QML), InputHub (controllers,
-               keyboard), Library (ROM checks), Settings
+app/src/       what both programs run (ArcadeCommon): EmuCore (loads the DLL), GameSession (game thread, sound, pacing,
+               GekkoNet netplay, the online match's join, result and status lines), GameView (the picture in QML),
+               InputHub (controllers, keyboard), Library (ROM checks), Settings, GamePipe (the two programs' socket);
+               UltimateArcade.exe's main.cpp, GameHost (starts and talks to the game's program), Updater
+app/src/game   UltimateArcadeGame.exe: main.cpp, GameLink (the launcher's messages, the online state it mirrors),
+               LinkHandle (a server match's game)
 app/src/online the MK3D launcher's online client (copied, marked as such), stand-ins for that launcher's own files
                (AppPaths, WinUtil, GameData, Style, GameProcess), ArcadeFeed (what a lobby match's games write for
                its spectators) and OnlineHub, what the menus see
-app/qml/       the menus
+app/qml/       the menus (module MKArcade, Main.qml) and the game's window (module MKArcadeGame, GameMain.qml)
 tools/         build.cmd, vsenv.cmd; py/coretest.py, ramscan.py (finds round counters), local_server.py,
                server_activity.py, spectate_test.py
 external/      FBNeo, SDL3, GekkoNet (git-ignored, docs/SETUP.md)

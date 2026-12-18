@@ -11,11 +11,11 @@ Qt 6 (the Qt6*.dll files and the plugin and qml folders)
   v3, https://www.gnu.org/licenses/gpl-3.0.txt). The Qt libraries are used unmodified, as separate DLLs you may
   replace with your own build. Qt's source code: https://download.qt.io/official_releases/qt/
 
-SDL 3 (controllers and sound, built into UltimateArcade.exe)
+SDL 3 (controllers and sound, built into UltimateArcade.exe and UltimateArcadeGame.exe)
   https://libsdl.org
   License: zlib (licenses/SDL3-LICENSE.txt)
 
-GekkoNet (rollback netcode, built into UltimateArcade.exe)
+GekkoNet (rollback netcode, built into UltimateArcade.exe and UltimateArcadeGame.exe)
   https://github.com/HeatXD/GekkoNet
   License: BSD 2-Clause (licenses/GekkoNet-LICENSE.txt)
 
