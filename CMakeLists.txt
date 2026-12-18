@@ -1,6 +1,6 @@
 # Ultimate Arcade Online: the emulation core (core/, FBNeo's Midway drivers, FB Neo license) and the app (app/, MIT).
 cmake_minimum_required(VERSION 3.24)
-project(UltimateArcadeOnline VERSION 0.2.1 LANGUAGES C CXX)
+project(UltimateArcadeOnline VERSION 0.3.0 LANGUAGES C CXX)
 
 # Qt 6.12 (msvc2022_64). The MK3D project's copy is used when this one has none (docs/SETUP.md), found beside this
 # checkout or, from a git worktree under .claude/worktrees, beside the main one.

@@ -38,12 +38,13 @@ Item {
     SeriesText { id: words; series: online.series; account: online.account }
     property bool setShown: false
     readonly property bool setOver: words.over
-    onSetOverChanged: {
+    function showSet() {
         setShown = setOver
         if (setOver) setTimer.restart()
     }
+    onSetOverChanged: showSet()
     Timer { id: setTimer; interval: 25000; onTriggered: root.setShown = false }
-    Component.onCompleted: onSetOverChanged()   // Training came up after the set: it is over already
+    Component.onCompleted: showSet()   // Training came up after the set: it is over already
     Rectangle {
         // (only a ranked set has an Elo; the hub keeps the last set until the player searches by hand)
         visible: root.setShown && root.searching && !root.matchUp && words.eloText !== ""

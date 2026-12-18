@@ -233,13 +233,16 @@ play on the MK3D server.
 | 0.1.2 | 2bfde76 | The first start asks for an account. Nothing in the games changed, so 0.1.2 plays 0.1.1 online |
 | 0.2.0 | tag `v0.2.0` | The new name, Ultimate Arcade Online. Every match on a stage of its own (not only The Dead Pool); the triggers block for as long as they are held, the bumpers run; Arcade never picks a fighter; the launcher a window and each game in a window of its own; training; remappable controls; updates from GitHub; players online, chat and invites; matches accepted automatically; tournaments; spectating and King of the Hill. MK1's sound board kept in rollback's saved states. It plays no 0.1.x version online |
 | 0.2.1 | tag `v0.2.1` | Mouse support in the launcher; training's fighter select picks the dummy's fighter too (it was stuck); Training while a search runs; games open full screen every time and Alt+Enter switches; Settings pages longer than the screen scroll |
+| 0.3.0 | tag `v0.3.0` | Each game in a program of its own (OBS captures it alone; a game crash leaves the launcher running); controllers only work in the program in front; less input delay: the app's own part about 15 ms shorter, run-ahead in local play (2 frames by default), online input delay 0 by default; the MK3D note's features: an ACCEPT / DECLINE screen with a chime (accepting automatically is off by default), searching on after a decline or a series, the after-match screen and invites in the game's window, private matches, draws, rank badges, a Respect leaderboard, always hiding your IP, UPnP, one copy at a time, keep awake, crash notes and F3 reports. MK1 matches won 2-1 are reported (they never were). Draws need this version on both sides |
 
-0.1.0 to 0.1.2 were published on 2026-11-24 as pre-releases, and 0.2.0 on 2026-12-14, also a pre-release.
+0.1.0 to 0.1.2 were published on 2026-11-24 as pre-releases, 0.2.0 on 2026-12-14 and 0.2.1 on 2026-12-17, also pre-releases.
 
 The server lets in every version from 0.1.0 and does not pair players by version. 0.1.1 changed how MK3 and UMK3
 start (the hidden-fighter unlock), so 0.1.0 against a newer version stops at once in those two games. 0.2.0 changes
 how every match starts, so it plays no 0.1.x version online: the match stops at once, and the 0.2.0 player is told
-that the other has an older version.
+that the other has an older version. 0.2.1 and 0.3.0 play the same games (the netplay version is the
+same), so they play each other; only a draw and an MK1 match won 2-1 need 0.3.0 on both sides: against 0.2.x the server gets one report and
+closes the match as unconfirmed after 120 seconds.
 
 ## Next
 

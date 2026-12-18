@@ -17,7 +17,7 @@ hub tiles, tabbed settings, an on-screen keyboard, a pause menu, all steered wit
 | Rollback netplay (GekkoNet) | done and checked on all four games: two copies at 0 frames input delay re-ran 1,000 to 1,300 frames each (rollbacks 12 deep) and agreed at every confirmed checkpoint |
 | App shell | done: Qt Quick menus, game thread with sound (SDL3) and frame pacing, controllers (SDL3) and keyboard |
 | Menus | title, home carousel, online hub, sign-in, matchmaking, lobbies, tournaments, players online, leaderboard, direct connect, settings, in-game pause (Training: its options) |
-| Two windows | the launcher is a window; a game opens in its own window (full screen by default) beside it, so Alt+Tab goes back to the launcher during a game (0.2.0) |
+| Two programs | the launcher is a window; a game opens in a program of its own, `UltimateArcadeGame.exe` (full screen by default), with its own window, taskbar entry and title, so OBS can capture it alone and a game that crashes leaves the launcher running; Alt+Tab goes back to the launcher during a game. Controllers go to the program in front; an online match keeps them (0.3.0) |
 | Training | the TRAINING tile, all four games: health refilled, the round clock held, a dummy that stands, crouches, jumps, blocks, is a second controller or plays back what you recorded; switch sides; back to the select screen (0.2.0) |
 | Controls | Settings, CONTROLS: each player's buttons and keys, remapped; by default the triggers block and the bumpers run (0.2.0) |
 | Updates | the app finds a newer release on GitHub and offers it; A downloads it and restarts into it (0.2.0) |
