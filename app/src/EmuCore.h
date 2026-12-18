@@ -56,6 +56,11 @@ public:
     uint32_t stateSize() const { return stateSize_(); }
     uint32_t saveState(void* dst, uint32_t cap) const { return stateSave_(dst, cap); }
     bool loadState(const void* src, uint32_t len) const { return stateLoad_(src, len) == 0; }
+    // what a frame changes besides the state (MK1's sound filter), kept by run-ahead only: rollback's state, which
+    // both players' games compare, leaves it out. 0 bytes / false with a core that has none
+    static constexpr uint32_t kExtraSize = 8;
+    uint32_t saveExtra(void* dst, uint32_t cap) const { return extraSave_ ? extraSave_(dst, cap) : 0; }
+    bool loadExtra(const void* src, uint32_t len) const { return extraLoad_ && extraLoad_(src, len) == 0; }
 
     // the main RAM as FBNeo's achievement map lays it out (flat, from 0)
     uint32_t readRam(uint32_t addr, uint8_t* out, uint32_t n) const { return readRam_(addr, out, n); }
@@ -109,4 +114,6 @@ private:
     unsigned (*cpuRead_)(unsigned) = nullptr;
     void (*cpuWrite_)(unsigned, unsigned) = nullptr;
     void (*reset_)() = nullptr;
+    unsigned (*extraSave_)(void*, unsigned) = nullptr;
+    int (*extraLoad_)(const void*, unsigned) = nullptr;
 };

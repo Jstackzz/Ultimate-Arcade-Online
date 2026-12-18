@@ -7,6 +7,10 @@
 
 #include <cstring>
 
+// the patched copy of FBNeo's dac.cpp (core/CMakeLists.txt): its DC blocking filter's last samples
+void DACFilterGet(INT16* v);
+void DACFilterSet(const INT16* v);
+
 namespace {
 
 enum class Mode { Measure, Save, Load };
@@ -90,7 +94,7 @@ auto WithDriver(int index, F f, decltype(f()) fallback) -> decltype(f())
 
 extern "C" {
 
-unsigned MKA_Version(void) { return 1; }
+unsigned MKA_Version(void) { return 2; }  // 2: MKA_Extra*
 
 // --- whole-machine states, in memory
 unsigned MKA_StateSize(void)
@@ -115,6 +119,28 @@ int MKA_StateLoad(const void* src, unsigned len)
 }
 
 unsigned MKA_StateAreas(void) { return g_areas; }
+
+// --- what a frame changes besides the machine's state, for run-ahead: the frames it runs ahead are never heard, and
+// the state from before them is loaded back, but a sound filter outside the state (MK1's DAC DC block, the patched
+// copy of dac.cpp: core/CMakeLists.txt) went on with them. Kept apart from MKA_StateSave, whose state rollback saves
+// and both players' games compare
+unsigned MKA_ExtraSize(void) { return 4 * sizeof(INT16); }
+
+unsigned MKA_ExtraSave(void* dst, unsigned cap)
+{
+    if (!bDrvOkay || !dst || cap < MKA_ExtraSize())
+        return 0;
+    DACFilterGet(static_cast<INT16*>(dst));
+    return MKA_ExtraSize();
+}
+
+int MKA_ExtraLoad(const void* src, unsigned len)
+{
+    if (!bDrvOkay || !src || len != MKA_ExtraSize())
+        return 1;
+    DACFilterSet(static_cast<const INT16*>(src));
+    return 0;
+}
 
 // --- where the core keeps a set's battery RAM (MK's settings and audits) and its support files
 void MKA_SetPaths(const char* nvram_dir, const char* support_dir)

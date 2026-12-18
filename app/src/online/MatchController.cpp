@@ -23,6 +23,7 @@
 #include <cmath>
 #include <memory>
 
+#include "../CrashNote.h"
 #include "AppPaths.h"
 #include "FeedLink.h"
 #include "GameData.h"
@@ -472,7 +473,7 @@ void MatchController::watchForCrash(GameProcess* g, const QString& during) {
                                  ? QString::fromLatin1(QMetaEnum::fromType<Phase>().valueToKey(int(*phaseAtExit)))
                                  : during;
         log(tr("The game crashed (%1%2)").arg(hex, where.isEmpty() ? QString() : QStringLiteral(" at ") + where));
-        if (!server_->isLoggedIn()) return;
+        if (!server_->isLoggedIn() || crashnote::waiting()) return;  // its crash note says more (ReportSender.h)
         server_->send({{QStringLiteral("type"), QStringLiteral("crash_report")},
                        {QStringLiteral("game"), g->gameId()},
                        {QStringLiteral("code"), hex},

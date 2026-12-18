@@ -192,6 +192,10 @@ Window {
         anchors.fill: parent
         focus: true
         Keys.onPressed: (e) => {
+            if (e.key === Qt.Key_F3) {  // a report of what the window shows, to the server (Report.h)
+                if (!e.isAutoRepeat) gameLink.report()
+                e.accepted = true; return
+            }
             if (e.key === Qt.Key_F11 || ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) &&
                                          (e.modifiers & Qt.AltModifier))) {  // F11 or Alt+Enter
                 gw.toggleFullScreen(); e.accepted = true; return

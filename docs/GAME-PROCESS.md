@@ -23,7 +23,12 @@ leaves the launcher up; and each program keeps the controllers only while it is 
   instead, so a shortcut to the wrong exe still works.
 - If it ends unexpectedly, the launcher drops its matches as a crashed game (MatchController's usual path, the server is
   told) and shows "The game closed unexpectedly ... The launcher is still here: choose it again".
+  A crash leaves `crash.txt` and `crash.dmp` in the data folder (`CrashNote.h`, in both programs): the launcher sends
+  the note to the server half a second later if signed in, and the match's own crash report stays quiet.
 - The updater tells it to quit before an update installs (both exes are replaced).
+- The launcher keeps the PC and its screen awake for both programs while the game's window is open or the online
+  client is busy (`KeepAwake.h`): the request belongs to the thread that makes it, so only the launcher's main thread
+  makes it. It lets go 2 s after the last reason went, so a game that follows another keeps it on.
 
 ## The socket
 
@@ -48,6 +53,7 @@ Launcher to game:
 | `notice` | text | a notice for the search banner's toast |
 | `quit` | | end the program |
 | `test`, `shot` | step / file, frame | tests (--shot): a step for the game's window, a picture of it |
+| `report` | | tests: an F3 report now (`--online-test report_after=`) |
 
 Game to launcher:
 
@@ -60,6 +66,7 @@ Game to launcher:
 | `linkStarted`, `linkParked` | set | a server match's game came up in the window / went |
 | `set` | key, value | a setting the game changed (its window's place, the pause menu's volume...) |
 | `call` | name, [arg] | the game's screens calling the online client: accept, decline, declineAndSearchOn, cancelSearch, standDown, stopWatching, leaveLobby, rate(n), rematch, leaveSeries(bool: the search it came from goes on), clearResult, answerInvite(bool: accept) |
+| `report` | dir, set, mode, files | F3: the report's folder under `reports` (final.jpg, frame.png, info.txt); the launcher adds its logs and sends it (ReportSender) |
 | `testDone`, `shot` | | tests |
 
 The online state (`online.s`, OnlineMirror on the game's side, the `online` object its QML sees): phase, phaseText,
@@ -127,7 +134,8 @@ drawn and presented -> the display. The game program keeps that short:
 - the game's window is the only window of its process: no menus, previews or animations share its GUI and render
   threads, and nothing of the launcher or the socket is on the input's way.
 
-The games' own logic, speed and frame rate are unchanged: no run-ahead, `kNetSync` and determinism as before.
+The games' own logic, speed and frame rate are unchanged, and online play (`kNetSync`, determinism) is as before.
+What is left is the games' own lag, which run-ahead takes away in local play (below).
 
 Measured with `--latency-test` (LatencyProbe.h: a virtual controller pressed by a script, each stage timed in the
 game's program; "the app's part" is everything but the game's own lag frames), 12 presses per phase, windowed 1600x900,
@@ -143,6 +151,57 @@ and the last stage, present to the screen, not measurable; on an awake display t
 
 The games' own lag is 3 frames in a fight and 2 on the select screens (18.28 ms a frame, 54.71 Hz) in both. Press to
 read is now about half a frame on average, the least a game that reads its inputs once a frame can do.
+
+### Run-ahead (local play)
+
+The games answer a press some frames late by themselves: 2 frames for a step, a crouch and the select screens, 3 for an
+attack. Arcade, Versus and Training run ahead of that (Settings, DISPLAY, Run-ahead: Off, 1, 2 or 3 frames; 2 by
+default). Each tick of the game thread (`GameSession.cpp`, class `RunAhead`):
+
+1. the real frame runs, undrawn, with the controllers just read; its sound goes to SDL (the only sound played);
+2. the state is saved (the core's whole-machine state, 2.3 to 2.4 MB, and a few bytes rollback's state leaves out:
+   MK1's DAC filter, `MKA_ExtraSave`, kept apart so netplay's states and checksums stay as they were);
+3. N more frames run with the same controllers, the last one drawn and shown;
+4. the state is loaded back.
+
+So the picture is the game N frames on, as if the controllers stayed as they are, and the game itself, its sound and
+everything Training and the tests read are the real frames'. Training's refills and the held stage are written into
+the frames run ahead too, so they show; its dummy and the held select clock act on the real state only. Online
+matches, Direct Connect, spectating and the test modes' netplay never run ahead.
+
+Measured with `--latency-test set=<game> runahead=<N>` (12 presses per phase; the fight phase presses HIGH PUNCH, then
+DOWN, then RIGHT), the game's own lag in frames and the median total, press to presented:
+
+| | Off | 1 | 2 (default) | 3 |
+|---|---|---|---|---|
+| UMK3 select | 2 frames, 47.9 ms | 1, 33.4 ms | 0, 14.7 ms | 0, 17.7 ms |
+| UMK3 punch | 3, 67.3 ms | 2, 52.0 ms | 1, 30.2 ms | 0, 18.5 ms |
+| UMK3 crouch | 2, 54.8 ms | 1, 25.5 ms | 0, 7.2 ms | 0, 14.0 ms |
+| UMK3 step | 2, 47.1 ms | 1, 30.3 ms | 0, 13.8 ms | 0, 17.5 ms |
+| MK1 select | 2, 46.9 ms | 1, 25.5 ms | 0, 11.5 ms | 0, 17.8 ms |
+| MK1 punch | 3 | 2 | 1 | (too few answered) |
+| MK1 crouch | 2 | 1 | 0 | (too few answered) |
+
+(In MK1's fight most of the probe's presses changed nothing on screen in time, with run-ahead off too; of those
+answered, the lag is as shown.) At 3 a step, a crouch and the select screens are past their own lag: their first
+frame is skipped. `--runahead-test` counts it: run with scripted inputs and compared frame by frame with run-ahead off,
+the picture shown at a change of input differed from the real game's N frames on at 0 to 40 ticks in 3,000 at 2, and at
+17 to 196 at 3; with the inputs steady, never. The sound, and the state every 300 frames, were the same as with
+run-ahead off at every N, in all four games and all three modes.
+
+What a tick costs (`--runahead-test`, paced, 3,000 frames, all four games at once, each in Arcade, Versus and Training;
+a frame is 18.28 ms), and how often the picture shown was not the real game N frames on:
+
+| run-ahead | a tick, p99 | of a frame | pictures off, input changed | input steady |
+|---|---|---|---|---|
+| Off | 1.3 to 1.9 ms | 7 to 10% | | |
+| 1 | 2.6 to 3.7 ms | 14 to 20% | 0 to 1 of 750 to 1,378 | 0 |
+| 2 | 3.8 to 5.2 ms | 21 to 28% | 0 to 40 of 1,408 to 2,418 | 0 |
+| 3 | 3.9 to 6.8 ms | 21 to 37% | 17 to 196 of 1,973 to 2,997 | 0 |
+
+A save and a load take about 0.1 ms each, a frame run ahead 0.8 to 1.0 ms. A few ticks ended late at every setting, Off
+included (the thread woke late with four games running at once); the longest, 27 to 61 ms in Training at 2 and 3, came
+at the same moment in all four processes, and Training alone at 2 had none late (its slowest tick 5.7 ms).
 
 ## Tests
 

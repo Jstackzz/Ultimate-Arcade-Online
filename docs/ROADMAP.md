@@ -135,6 +135,31 @@ play on the MK3D server.
 - Full screen (0.2.1): a game window closed full screen came back without a frame and could not be made full screen
   again; Qt's hidden window state is now cleared before it opens. Alt+Enter switches like F11. Windows taking the focus
   away for a moment while the window opens no longer pauses the game.
+- Run-ahead (after 0.2.1): Arcade, Versus and Training show the game 2 frames on by default (Settings, DISPLAY: Off,
+  1, 2, 3; `GameSession.cpp`'s `RunAhead`: the real frame, a save, N frames more with the same inputs, the last one
+  shown, a load). The games' own lag, measured with `--latency-test`, is 2 frames for a step, a crouch and the select
+  screens and 3 for an attack: at 2 the first answer on the next frame and an attack a frame later, for about 3 ms of
+  the 18.3 ms frame. At 3 the quicker ones lose their first frame (`--runahead-test` counts it), so 2 is the default.
+  Sound, Training's dummy, the held select clock and every test's state stay the real frames'; online play, spectating
+  and `kNetSync` are untouched. MK1's DAC filter, which rollback's state never kept, is saved apart for it
+  (`MKA_ExtraSave`), or MK1's sound came out different. Measurements: docs/GAME-PROCESS.md.
+- Keep awake (after 0.2.1): while a game's window is open or the online client is busy (any phase but idle: a search,
+  a match found, played or reported, a match watched), the launcher's main thread asks Windows to keep the system and
+  the display on (`KeepAwake.h`, `SetThreadExecutionState`), for both programs; the game's program never asks. Each
+  switch is logged. Not checked with `powercfg /requests`, which needs an administrator.
+- Crash notes (after 0.2.1): both programs install an unhandled-exception filter first thing (`CrashNote.h`; Win32
+  only, on buffers prepared at start) that writes `crash.txt` (the code, module and offset, the thread, the game and
+  mode, the version) and `crash.dmp` (MiniDumpNormal) in the data folder. The launcher sends the note as
+  `crash_report` once signed in (at once for the game's program, at the next start for its own) and renames it after
+  `crash_ack`; a server match's own crash report then stays quiet, so the server hears of it once. Release builds keep
+  their PDBs, and `tools/package.ps1` copies the programs and PDBs to `build\release-<version>`. Checked on a local
+  server: a launcher crash sent at the next sign-in, a game crash in a match sent at once, one CRASH line each.
+- F3 reports (after 0.2.1): F3 in the game's window saves a picture of the window, the game's frame and `info.txt`
+  (version, game, mode, the match's ping and rollback, display settings) to `reports\<time>` in the data folder (three
+  kept); the launcher adds the end of `online.log` and of the match's `game.log`, through `report::clean()` (no IP
+  addresses, no user folders), and sends it in parts as MK3D's ReportSender does (`report_file`, `report_done`,
+  `report_saved`). F3 in the launcher reports its own window. Checked in a UMK3 match on a local server
+  (`--online-test report_after=12 window=1`): the report saved by the server, the two players' checkpoints equal.
 
 ### Online
 
@@ -189,7 +214,11 @@ play on the MK3D server.
   an empty `roms` folder, a readme and the licenses. Checked unzipped on its own, with no Qt on its path.
 - Test tools: `tools/py/coretest.py` (boots sets, checks replays); `--net-test` (two copies with rollback, comparing
   state hashes); `--online-test` with `tools/py/local_server.py` (whole online matches on one PC); `--shot` (presses
-  menu buttons and saves pictures); `tools/py/server_activity.py` (who is on the live server, before a deploy).
+  menu buttons and saves pictures); `--latency-test` (a press to the screen, stage by stage); `--runahead-test` (local
+  play by script at each run-ahead: its cost per tick, and the sound, states and pictures against run-ahead off);
+  `tools/py/server_activity.py` (who is on the live server, before a deploy).
+- Each release's programs and PDBs are kept in `build\release-<version>` (`tools/package.ps1`): what a crash note's
+  offset and `crash.dmp` are read with.
 
 ### Taken out
 

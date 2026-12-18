@@ -27,6 +27,7 @@ target_compile_definitions(GekkoNet PRIVATE _WIN32_WINNT=0x0A00)
 
 qt_add_library(ArcadeCommon STATIC
     src/Controls.cpp src/Controls.h
+    src/CrashNote.cpp src/CrashNote.h
     src/EmuCore.cpp src/EmuCore.h
     src/GamePipe.cpp src/GamePipe.h
     src/GameSession.cpp src/GameSession.h
@@ -34,6 +35,7 @@ qt_add_library(ArcadeCommon STATIC
     src/InputHub.cpp src/InputHub.h
     src/LatencyProbe.cpp src/LatencyProbe.h
     src/Library.cpp src/Library.h
+    src/Report.cpp src/Report.h
     src/Settings.cpp src/Settings.h
     src/TestModes.cpp src/TestModes.h
     src/TestPad.cpp src/TestPad.h
@@ -51,6 +53,7 @@ qt_add_executable(MKArcade WIN32
     src/FoundSound.cpp src/FoundSound.h
     src/GameHost.cpp src/GameHost.h
     src/InputTest.cpp src/InputTest.h
+    src/KeepAwake.cpp src/KeepAwake.h
     src/Updater.cpp src/Updater.h
     # online play on the MK3D server: its launcher's client (ServerClient, MatchController and the UDP parts), the
     # stand-ins for that launcher's own files, and the hub the menus see
@@ -59,6 +62,7 @@ qt_add_executable(MKArcade WIN32
     src/online/GameProcess.cpp src/online/GameProcess.h
     src/online/MatchController.cpp src/online/MatchController.h
     src/online/OnlineHub.cpp src/online/OnlineHub.h
+    src/online/ReportSender.cpp src/online/ReportSender.h
     src/online/ServerClient.cpp src/online/ServerClient.h
     src/online/TournamentHub.cpp src/online/TournamentHub.h
     src/online/TunnelBridge.cpp src/online/TunnelBridge.h

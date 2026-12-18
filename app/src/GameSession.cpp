@@ -1,5 +1,7 @@
 #include "GameSession.h"
 
+#include "CrashNote.h"
+
 #include "EmuCore.h"
 #include "InputHub.h"
 #include "LatencyProbe.h"
@@ -737,7 +739,81 @@ struct Audio {
     }
 };
 
+double MsSince(Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); }
+
+// Run-ahead (local play: Arcade, Versus, Training; Settings, DISPLAY). The games answer a press some frames after they
+// read it (their own code: 2 frames on the select screens, 3 in a fight). Each tick runs the real frame with the
+// controllers as they are now, undrawn: its sound is the sound played, and what local play does after a frame
+// (Training's dummy and refills, the select screen's held countdown, Versus' held stage) acts on it. Then the machine
+// is saved, `frames` more are run with the same controllers, the last one drawn and shown, and the real state is
+// loaded back. The picture is `frames` frames ahead of the game, so a press shows that much sooner; where the
+// controllers change within those frames the next tick shows the new course, as a rollback does. Never online: a
+// match's rollback, spectating and the tests' netplay play every frame as they did. --runahead-test measures it.
+class RunAhead {
+public:
+    // after the real frame and what is written after it: `frames` more with the core's controllers as they are, keep()
+    // after each (what local play writes after a frame that the picture shows: Training's refills, the held stage;
+    // its argument is the frame's place, 1 to frames), the last drawn when draw; shown() while its picture is in the
+    // core's; then the real state back. False (nothing run) when the state could not be saved
+    bool run(EmuCore& core, int frames, bool draw, const std::function<void(int)>& keep,
+             const std::function<void()>& shown, LocalTest::Frame* times = nullptr)
+    {
+        if (frames <= 0)
+            return false;
+        auto t = Clock::now();
+        if (!size_)
+            size_ = core.stateSize();
+        if (state_.size() < size_)
+            state_.resize(size_);
+        const uint32_t len = size_ ? core.saveState(state_.data(), size_) : 0;
+        const uint32_t extra = len ? core.saveExtra(extra_, sizeof(extra_)) : 0;
+        if (times)
+            times->save = float(MsSince(t));
+        if (!len)
+            return false;
+        t = Clock::now();
+        for (int i = 1; i <= frames; i++) {
+            core.runFrame(draw && i == frames);
+            if (keep)
+                keep(i);
+        }
+        if (times)
+            times->ahead = float(MsSince(t));
+        if (shown)
+            shown();
+        t = Clock::now();
+        core.loadState(state_.data(), len);
+        if (extra)
+            core.loadExtra(extra_, extra);
+        if (times)
+            times->load = float(MsSince(t));
+        return true;
+    }
+
+    void reset() { size_ = 0; }  // the core started again: its size is measured anew
+
+private:
+    std::vector<uint8_t> state_;
+    uint32_t size_ = 0;
+    uint8_t extra_[EmuCore::kExtraSize] = {};  // what the state leaves out (EmuCore::saveExtra)
+};
+
+QRandomGenerator& PlayRng()
+{
+    thread_local QRandomGenerator rng;
+    return rng;
+}
+// a game thread's choices start here: from MKA_TEST_SEED when set (each game the same), else from the system's
+void SeedPlayRandom()
+{
+    bool seeded = false;
+    const quint32 seed = qEnvironmentVariableIntValue("MKA_TEST_SEED", &seeded);
+    PlayRng().seed(seeded ? seed : QRandomGenerator::global()->generate());
+}
+
 }  // namespace
+
+quint32 PlayRandom() { return PlayRng().generate(); }
 
 // ----------------------------------------------------------------------------------------------------- GameSession
 
@@ -767,6 +843,12 @@ void GameSession::fail(quint64 generation, const QString& why)
 }
 
 void GameSession::play(const QString& set, const QString& mode) { launch(set, mode, nullptr); }
+
+void GameSession::playLocalTest(const QString& set, const QString& mode, const LocalTest& test)
+{
+    localTest_ = std::make_shared<LocalTest>(test);
+    launch(set, mode, nullptr);
+}
 
 void GameSession::playNet(const QString& set, int side, int localPort, const QString& peer, int delay)
 {
@@ -912,6 +994,10 @@ void GameSession::launch(const QString& set, const QString& mode, std::shared_pt
     set_ = set;
     mode_ = mode;
     error_.clear();
+    // for a crash's note: the game and what is played (a server's match by its kind)
+    crashnote::setDuring(set, net && net->link ? (net->watch ? QStringLiteral("watch") : net->mode)
+                              : mode == QLatin1String("net") ? QStringLiteral("direct connect")
+                                                             : mode);
     netStatus_ = net ? (net->testFrames > 0 ? QStringLiteral("Connecting") : QStringLiteral("Loading the match"))
                      : QString();
     netPing_ = netRollback_ = 0;
@@ -924,7 +1010,8 @@ void GameSession::launch(const QString& set, const QString& mode, std::shared_pt
     emit errorChanged();
     emit stateChanged();
     emit netChanged();
-    worker_ = std::thread([this, set, mode, net, gen] { run(set, mode, net, gen); });
+    std::shared_ptr<LocalTest> localTest = std::move(localTest_);
+    worker_ = std::thread([this, set, mode, net, gen, localTest] { run(set, mode, net, gen, localTest); });
 }
 
 void GameSession::stop()
@@ -937,6 +1024,7 @@ void GameSession::stop()
     link_ = 0;
     watchFeed_.reset();
     if (running_ || !set_.isEmpty()) {
+        crashnote::setDuring(set_, QStringLiteral("menus"));
         running_ = false;
         set_.clear();
         mode_.clear();
@@ -979,7 +1067,8 @@ void GameSession::restart()
 
 // --------------------------------------------------------------------------------------------- the game thread
 
-void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net, quint64 generation)
+void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net, quint64 generation,
+                      std::shared_ptr<LocalTest> localTest)
 {
     Settings* settings = Settings::instance();
     const bool preview = mode == QLatin1String("preview");
@@ -992,6 +1081,8 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
     const std::shared_ptr<feed::WatchFeed> wf = watch ? net->watchFeed : nullptr;
     const bool hasRun = HasRun(set);
     timeBeginPeriod(1);
+    SeedPlayRandom();
+    crashnote::setGameThread();
 
     // a server's match: what happens goes to its session's game.log, and its status lines to its GameProcess
     // tests (setHashLog): the state's hash every 300 frames, a line per checkpoint, played or watched
@@ -1051,7 +1142,7 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
     }
     if (training) {  // a random stage, written as an online match's is
         stageSeeded = true;
-        stageSeed = QRandomGenerator::global()->generate();
+        stageSeed = PlayRandom();
     }
     if (net && net->swapSeed) {
         post([this, generation] {
@@ -1072,10 +1163,11 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
         stageSeed = swapped.seed;
     }
 
-    // battery RAM: kept per set for local play; online both games start from none, so they boot alike
+    // battery RAM: kept per set for local play; online both games start from none, so they boot alike (and each
+    // --runahead-test run, so its runs can be compared)
     std::unique_ptr<QTemporaryDir> netNvram;
     QString nvramDir = settings->nvramDir();
-    if (net) {
+    if (net || localTest) {
         netNvram = std::make_unique<QTemporaryDir>();
         nvramDir = netNvram->path();
     }
@@ -1103,7 +1195,7 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
     };
 
     Audio audio;
-    if (!test)
+    if (!test && !localTest)
         audio.open(core.sampleRate());
     const double fps = core.fps() > 1 ? core.fps() : 60.0;
     const auto period = std::chrono::duration<double>(1.0 / fps);
@@ -1111,7 +1203,7 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
     Pacer pacer;
     CoinPilot coins[2];
     // --latency-test (LatencyProbe.h): local play's frames are timed, and the frames after each press played again
-    LatencyProbe* probe = !preview && !net ? LatencyProbe::instance() : nullptr;
+    LatencyProbe* probe = !preview && !net && !localTest ? LatencyProbe::instance() : nullptr;
     if (probe)
         probe->setFrameRate(fps);
 
@@ -1223,6 +1315,7 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
         });
     }
     const SelectClock* selectClock = preview ? nullptr : SelectClockFor(set);  // only a player picks (SelectClock)
+    RunAhead runAhead;  // local play's (RunAhead)
     // Training (Training.h): the select screen the join ended on is kept for "back to fighter select", where the
     // next fight gets a new random stage; a --training-test plays its script here (its frames as the loop's below,
     // the countdown held) and the game stops
@@ -1230,11 +1323,18 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
     if (training && !stop_.load()) {
         trainer = std::make_unique<Trainer>(core, set, [&] {
             if (stageRam)
-                writeStage(StageFor(*stageRam, QRandomGenerator::global()->generate()));
+                writeStage(StageFor(*stageRam, PlayRandom()));
         });
         trainer->joined();
         if (trainer->testing()) {
-            if (trainer->runTest(stop_, [&] { HoldSelectClock(core, selectClock); }))
+            // its frames run ahead as local play's do (undrawn: the script reads only the real game), so its log
+            // shows that run-ahead leaves Training's real game as it is
+            const int ahead = runAhead_.load();
+            Trainer* t = trainer.get();
+            if (trainer->runTest(stop_, [&, t, ahead] {
+                    HoldSelectClock(core, selectClock);
+                    runAhead.run(core, ahead, false, [t](int) { t->keepAhead(); }, nullptr);
+                }))
                 post([this, generation] {
                     if (generation == generation_.load())
                         emit ended(QStringLiteral("test finished"));
@@ -1296,7 +1396,9 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
     }
 
     quint64 shownSerial = 0;  // the last frame handed over (FrameBox's serial)
+    quint64 shownCount = 0;
     auto present = [&]() {
+        crashnote::maybeCrashGame(++shownCount);  // tests: MKA_TEST_CRASH (CrashNote.h)
         shownSerial = frames_.put(core.video(), core.width(), core.height(), core.pitch());
         if (!test)
             emit frameReady();
@@ -1441,6 +1543,7 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
                 break;
             }
             localStageHeld = false;
+            runAhead.reset();
             unlockLater = UnlockHidden(core, set) == Unlock::NotYet;
             frame = RunPreroll(core, set, false, std::nullopt, unlockLater, unlockAfterBoot, stop_).frames;
             audio.clear();
@@ -1459,35 +1562,68 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
         if (!net) {
             if (unlockLater && frame == kUnlockFrame)
                 unlockAfterBoot();
-            uint16_t p1 = 0, p2 = 0;
-            if (input_ && !preview)
+            const auto tickStart = Clock::now();
+            LocalTest::Frame rec;
+            uint16_t p1 = 0, p2 = 0, raw1 = 0, raw2 = 0;
+            if (localTest) {  // --runahead-test: the script, from the frame number
+                raw1 = FoldRun(Scripted(1, frame - preroll), hasRun);
+                raw2 = FoldRun(Scripted(2, frame - preroll), hasRun);
+            } else if (input_ && !preview) {
                 input_->refreshPads();  // the controllers as they are now, for the frame about to run
+                raw1 = FoldRun(input_->padState(0), hasRun);
+                raw2 = FoldRun(input_->padState(1), hasRun);
+            }
             if (trainer) {
-                trainer->pads(FoldRun(input_->padState(0), hasRun), FoldRun(input_->padState(1), hasRun), p1, p2);
+                trainer->pads(raw1, raw2, p1, p2);
             } else if (!preview) {
-                const uint16_t raw1 = FoldRun(input_->padState(0), hasRun);
-                const uint16_t raw2 = versus ? FoldRun(input_->padState(1), hasRun) : 0;
                 p1 = coins[0].apply(raw1);
                 p2 = versus ? coins[1].apply(raw2) : 0;
                 if (localStage && !localStageHeld && (coins[0].began() || coins[1].began())) {
                     localStageHeld = true;
-                    localStageValue = StageFor(*localStage, QRandomGenerator::global()->generate());
+                    localStageValue = StageFor(*localStage, PlayRandom());
                     localStageUntil = frame + 60;
                 }
             }
+            // run-ahead (RunAhead): this many frames after the real one, whose picture is the one shown
+            const int ahead = preview ? 0 : localTest ? localTest->ahead : runAhead_.load();
             core.setPads(p1, p2);
             if (probe)
                 probe->beforeFrame(core, frame, p1, p2);
-            core.runFrame(true);
+            auto t = Clock::now();
+            core.runFrame(ahead == 0);
+            rec.real = float(MsSince(t));
             if (trainer)
                 trainer->afterFrame();
             HoldSelectClock(core, selectClock);
             if (localStageHeld && frame < localStageUntil && readWord(localStage->stage) != localStageValue)
                 writeStage(localStageValue);  // the game sets the word as it starts: this one stands
-            present();
+            putAudio();  // the real frame's sound (the frames run ahead make their own, never played)
+            if (localTest)
+                rec.audio = Fnv(reinterpret_cast<const uint8_t*>(core.audio()), size_t(core.audioFrames()) * 4);
+            const uint64_t real = frame;
+            auto keepAhead = [&](int i) {  // after the frame `i` ahead of the real one: what the picture shows
+                if (trainer)
+                    trainer->keepAhead();
+                if (localStageHeld && real + uint64_t(i) < localStageUntil &&
+                    readWord(localStage->stage) != localStageValue)
+                    writeStage(localStageValue);
+            };
+            auto show = [&] {
+                present();
+                if (localTest)
+                    rec.shown = Fnv(core.video(), size_t(core.pitch()) * size_t(core.height()));
+            };
+            if (ahead == 0 || !runAhead.run(core, ahead, true, keepAhead, show, localTest ? &rec : nullptr))
+                show();  // (a state that cannot be saved: the picture stays as it was for this frame)
             if (probe)
-                probe->afterFrame(core, frame, shownSerial, [&] { HoldSelectClock(core, selectClock); });
-            putAudio();
+                // the same frames again without the press, as this tick plays them (Arcade: nothing kept ahead)
+                probe->afterFrame(core, frame, shownSerial, [&](uint16_t a, uint16_t b) {
+                    core.setPads(a, b);
+                    core.runFrame(ahead == 0);
+                    HoldSelectClock(core, selectClock);
+                    if (ahead > 0)
+                        runAhead.run(core, ahead, true, nullptr, nullptr);
+                });
             if (preview && frame % 110 == 55) {
                 const double s = Colorfulness(core.video(), core.width(), core.height(), core.pitch());
                 if (s > bestArt) {
@@ -1498,6 +1634,24 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
                 }
             }
             frame++;
+            if (localTest) {
+                LocalTest::Out& out = *localTest->out;
+                rec.p1 = p1;
+                rec.p2 = p2;
+                rec.work = float(MsSince(tickStart));
+                rec.late = Clock::now() - next > period;
+                out.frames.push_back(rec);
+                if ((frame - preroll) % 300 == 0) {
+                    std::vector<uint8_t> st(stateSize);
+                    const uint32_t len = core.saveState(st.data(), stateSize);
+                    out.states.push_back({frame - preroll, Fnv(st.data(), len)});
+                }
+                if (frame - preroll >= uint64_t(localTest->frames)) {
+                    out.stateBytes = stateSize;
+                    out.fps = fps;
+                    break;
+                }
+            }
         } else if (watch) {
             const uint64_t f = frame;  // the next frame to run, netplay's numbering
             const uint64_t have = wf->ready(), over = wf->over();
@@ -1841,12 +1995,13 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
         }
         next += std::chrono::duration_cast<Clock::duration>(period * scale);
         const auto now = Clock::now();
-        if (now - next > std::chrono::milliseconds(150))
+        if (now - next > std::chrono::milliseconds(150) || (localTest && !localTest->paced))
             next = now;  // fell behind (a stall): start counting again from now
-        pacer.until(next);  // a test runs in real time too, as two PCs would
+        if (!localTest || localTest->paced)
+            pacer.until(next);  // a test runs in real time too, as two PCs would
         (void)rolledThisTick;
     }
-    if (test)
+    if (test || localTest)
         post([this, generation] {
             if (generation == generation_.load())
                 emit ended(QStringLiteral("test finished"));

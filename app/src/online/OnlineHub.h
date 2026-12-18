@@ -222,6 +222,7 @@ public:
                            const QString& codeFile, bool watch = false);
 
     MatchController* controller() const { return match_; }
+    ServerClient* server() const { return server_; }
     QObject* tournaments() const;
 
 signals:

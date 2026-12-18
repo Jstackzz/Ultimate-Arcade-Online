@@ -45,6 +45,9 @@ bool EmuCore::load(const QString& dllPath, QString* error)
         unload();
         return false;
     }
+    // optional (a core before MKA_Version 2 has none: run-ahead then keeps no sound filter apart)
+    extraSave_ = reinterpret_cast<decltype(extraSave_)>(GetProcAddress(reinterpret_cast<HMODULE>(dll_), "MKA_ExtraSave"));
+    extraLoad_ = reinterpret_cast<decltype(extraLoad_)>(GetProcAddress(reinterpret_cast<HMODULE>(dll_), "MKA_ExtraLoad"));
     init_();
     return true;
 }

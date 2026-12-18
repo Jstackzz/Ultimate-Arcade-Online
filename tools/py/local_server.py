@@ -3,7 +3,7 @@ folder given, fixed ports. Prints READY <tcp port> <fingerprint> once it listens
 
   python -I local_server.py <mk3d-rollback repo> <work folder> <tcp port> <udp port> [accept_timeout=<s>]
                             [relay_delay=<ms>] [direct_above=<ms>] [apart=<s>] [rematch_timeout=<s>]
-                            [invite_seconds=<s>] [lobby_countdown=<s>]
+                            [invite_seconds=<s>] [lobby_countdown=<s>] [reports=<folder>]
 
 accept_timeout: the seconds a found match waits for its answers (20; shorter makes a "not answered" test quick);
 apart: the seconds two players who declined are kept from each other (90);
@@ -14,8 +14,13 @@ It is the real server, the repository's own (server.app.Server), so what a clien
 gives it, private matches (hello's feature "duel") and the series after their first match included.
 relay_delay: every packet the relay passes on is held that long (a server far away: with a player who hides their IP
 address, a ping over direct_above (100 ms) makes the server try the two directly: Settings, Hide my IP address).
+
+The server's log goes to server.log in the work folder: crash notes (crash_report, answered by crash_ack) as CRASH
+lines, F3 reports (report_file parts, report_done, answered by report_saved) as REPORT lines. The reports' files are
+kept in reports= (<work folder>/reports).
 """
 import asyncio
+import logging
 import os
 import sys
 
@@ -29,6 +34,8 @@ from server.matchmaking import MatchmakingConfig  # noqa: E402
 
 async def main():
     os.makedirs(work, exist_ok=True)
+    logging.basicConfig(filename=os.path.join(work, "server.log"), level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     fp = generate(os.path.join(work, "c.pem"), os.path.join(work, "k.pem"))
     extra = {}
     if "accept_timeout" in opts:
@@ -47,7 +54,8 @@ async def main():
         extra["lobby_countdown"] = float(opts["lobby_countdown"])
     cfg = ServerConfig(host="127.0.0.1", port=tcp, udp_port=udp, db_path=os.path.join(work, "s.sqlite"),
                        certfile=os.path.join(work, "c.pem"), keyfile=os.path.join(work, "k.pem"),
-                       mm=MatchmakingConfig(allow_same_ip=True), relay_only=False, **extra)
+                       mm=MatchmakingConfig(allow_same_ip=True), relay_only=False,
+                       reports_dir=opts.get("reports", os.path.join(work, "reports")), **extra)
     srv = Server(cfg)
     await srv.start()
     print("READY", srv.tcp_port, fp, flush=True)

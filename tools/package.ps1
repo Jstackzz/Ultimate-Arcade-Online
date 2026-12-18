@@ -5,7 +5,8 @@
   in, UltimateArcadeGame.exe), the emulation core, the Qt runtime windeployqt put beside the app, the
   Visual C++ runtime (so nothing needs installing), an empty roms folder, the players' readme and the licenses.
   Nothing from the build folder but those, and never its qt.conf (that one points Qt at this PC's own folders).
-  Run tools\build.cmd first.
+  The release's programs and their PDBs are kept in build\release-<version>: a player's crash note gives a module and
+  an offset, and crash.dmp a stack, which only these binaries' PDBs read. Run tools\build.cmd first.
 
 .EXAMPLE
   powershell -File tools\package.ps1
@@ -66,6 +67,17 @@ Copy-Item (Join-Path $PSScriptRoot 'package\licenses\LGPL-3.0.txt') $licenses
 Copy-Item (Join-Path $root 'external\FBNeo\src\license.txt') (Join-Path $licenses 'FBNeo-license.txt')
 Copy-Item (Join-Path $root 'external\SDL3\LICENSE.txt') (Join-Path $licenses 'SDL3-LICENSE.txt')
 Copy-Item (Join-Path $root 'external\GekkoNet\LICENSE') (Join-Path $licenses 'GekkoNet-LICENSE.txt')
+
+# the release's programs and their PDBs, kept (not in the zip): what a crash note's offset and crash.dmp are read with
+$keep = Join-Path $root "build\release-$version"
+New-Item -ItemType Directory -Force -Path $keep | Out-Null
+foreach ($f in 'UltimateArcade', 'UltimateArcadeGame', 'arcade_fbneo') {
+    $bin = if ($f -eq 'arcade_fbneo') { "$f.dll" } else { "$f.exe" }
+    # the core's PDB stays where it was linked (only the DLL is copied beside the app)
+    $pdb = if ($f -eq 'arcade_fbneo') { Join-Path $root "build\$Config\core\$f.pdb" } else { Join-Path $app "$f.pdb" }
+    if (-not (Test-Path $pdb)) { throw "no $pdb`: Release builds make one (CMakeLists.txt): build again" }
+    Copy-Item (Join-Path $app $bin), $pdb $keep
+}
 
 # the zip, with the folder inside it (Windows' own tar writes a standard zip)
 if (Test-Path $zip) { Remove-Item -LiteralPath $zip -Force }

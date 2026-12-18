@@ -22,6 +22,7 @@ class Settings : public QObject {
     Q_PROPERTY(QString scaleMode READ scaleMode WRITE setScaleMode NOTIFY changed)  // fit, stretch, pixel
     Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY changed)
     Q_PROPERTY(int menuVolume READ menuVolume WRITE setMenuVolume NOTIFY changed)  // the attract mode behind menus
+    Q_PROPERTY(int runAhead READ runAhead WRITE setRunAhead NOTIFY changed)
     Q_PROPERTY(QString playerName READ playerName WRITE setPlayerName NOTIFY changed)
     Q_PROPERTY(QString server READ server WRITE setServer NOTIFY changed)
     Q_PROPERTY(int inputDelay READ inputDelay WRITE setInputDelay NOTIFY changed)
@@ -81,6 +82,14 @@ public:
     void setVolume(int v) { put("sound/volume", qBound(0, v, 100)); }
     int menuVolume() const { return s_.value("sound/menu_volume", 35).toInt(); }
     void setMenuVolume(int v) { put("sound/menu_volume", qBound(0, v, 100)); }
+    // run-ahead in local play (Arcade, Versus, Training), 0 (off) to kMaxRunAhead frames: the picture shows the game
+    // that many frames on, so a press shows that much sooner (GameSession's RunAhead). Online play never runs ahead.
+    // 2 by default: the games' own lag (--latency-test) is 2 frames for a step, a crouch and the select screens and 3
+    // for an attack; past 2 the quicker ones lose their first frames (a picture skipped), for about 3 ms a frame
+    static constexpr int kMaxRunAhead = 3;
+    static constexpr int kDefaultRunAhead = 2;
+    int runAhead() const { return qBound(0, s_.value("play/run_ahead", kDefaultRunAhead).toInt(), kMaxRunAhead); }
+    void setRunAhead(int v) { put("play/run_ahead", qBound(0, v, kMaxRunAhead)); }
     // what a player's buttons and keys do in the games, [controls] (Controls.h). InputHub keeps them and says when
     // they change, so not through put() and changed()
     controls::Player playerControls(int player) const { return controls::Load(s_, player); }

@@ -49,8 +49,10 @@ list(TRANSFORM BURN_SRC PREPEND "${FB}/burn/")
 set(DEVICE_SRC joyprocess.cpp 6821pia.cpp midcvsd.cpp)
 list(TRANSFORM DEVICE_SRC PREPEND "${FB}/burn/devices/")
 
-set(SOUND_SRC dac.cpp hc55516.cpp msm6295.cpp burn_ym2151.cpp ym2151.c burn_ost.cpp samples.cpp)
+set(SOUND_SRC hc55516.cpp msm6295.cpp burn_ym2151.cpp ym2151.c burn_ost.cpp samples.cpp)
 list(TRANSFORM SOUND_SRC PREPEND "${FB}/burn/snd/")
+# dac.cpp is compiled from a patched copy, see mka_patched_copy below
+list(APPEND SOUND_SRC "${CMAKE_CURRENT_BINARY_DIR}/shadow/dac.cpp")
 
 set(CPU_SRC tms34/tms34010.cpp tms34_intf.cpp adsp2100/adsp2100.cpp adsp2100_intf.cpp m6809/m6809.cpp
     m6809_intf.cpp z80/z80.cpp z80/z80ctc.cpp z80/z80daisy.cpp z80/z80pio.cpp z80_intf.cpp)
@@ -118,6 +120,17 @@ list(APPEND SHADOW_SRC "${SHADOW}/scrn.cpp")
 # the second copy started 3 s later: DESYNC at frame 608, the first coin). MK2 (DCS sound) never reads either.
 mka_patched_copy("${FB}/burn/drv/midway/midtunit.cpp" "${SHADOW}/midtunit.cpp"
     "SCAN_VAR(nExtraCycles);" "SCAN_VAR(nExtraCycles); SCAN_VAR(DrvFakeSound); SCAN_VAR(sound_inreset);")
+# dac.cpp: MK1's sound board turns on the DAC's DC blocking filter (DACDCBlock), whose last input and output samples are
+# no part of DACScan. Run-ahead (the app's GameSession) runs frames whose sound is never heard and then loads the
+# state from before them, so those frames moved the filter on and the frames played next sounded otherwise. The copy
+# lets mka_core.cpp keep the filter apart (MKA_ExtraSave/MKA_ExtraLoad), leaving the machine's state, which rollback
+# saves and both players' games compare, as it is.
+mka_patched_copy("${FB}/burn/snd/dac.cpp" "${SHADOW}/dac.cpp"
+    "static INT32 DACSyncPos(dac_info *ptr)"
+    "void DACFilterGet(INT16* v) { v[0] = dac_lastin_l; v[1] = dac_lastout_l; v[2] = dac_lastin_r; v[3] = dac_lastout_r; }
+void DACFilterSet(const INT16* v) { dac_lastin_l = v[0]; dac_lastout_l = v[1]; dac_lastin_r = v[2]; dac_lastout_r = v[3]; }
+
+static INT32 DACSyncPos(dac_info *ptr)")
 
 file(MAKE_DIRECTORY "${SHADOW}/inc")
 foreach(h burner_headless.h fbheadless.h)

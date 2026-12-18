@@ -36,6 +36,9 @@ EXPORTS
     MKA_StateSave
     MKA_StateLoad
     MKA_StateAreas
+    MKA_ExtraSize
+    MKA_ExtraSave
+    MKA_ExtraLoad
     MKA_SetPaths
     MKA_DriverCount
     MKA_DriverText

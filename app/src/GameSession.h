@@ -14,6 +14,8 @@
 #include <functional>
 #include <memory>
 #include <thread>
+#include <utility>
+#include <vector>
 
 class InputHub;
 struct NetConfig;
@@ -32,6 +34,33 @@ private:
     QMutex m_;
     QImage img_;
     quint64 serial_ = 0;
+};
+
+// A random number for local play's own choices (Training's and Versus' stages, Training's frames after "back to
+// fighter select"), on the game thread. Tests (MKA_TEST_SEED=<number>) make them the same in every run
+quint32 PlayRandom();
+
+// --runahead-test: local play by a script (both players' inputs from the frame number, as --net-test's), without a
+// window or sound, so runs with run-ahead 0 to 3 can be compared: what each frame did and what it cost
+struct LocalTest {
+    int frames = 3000;
+    int ahead = 0;       // run-ahead frames for this run
+    bool paced = true;   // at the board's own rate, as a player has it (else as fast as it goes)
+    struct Frame {
+        uint16_t p1 = 0, p2 = 0;        // the inputs the real frame ran with
+        uint32_t audio = 0, shown = 0;  // the hash of its sound, and of the picture shown
+        float work = 0;                 // ms from reading the controllers to the real state back (all of a tick)
+        float real = 0, save = 0, ahead = 0, load = 0;  // ms of its parts: the real frame, the save, the frames run
+                                                        // ahead, the load
+        bool late = false;              // the tick ended after its frame's time was up
+    };
+    struct Out {
+        std::vector<Frame> frames;
+        std::vector<std::pair<uint64_t, uint32_t>> states;  // the real state's hash every 300 frames
+        uint32_t stateBytes = 0;
+        double fps = 0;
+    };
+    std::shared_ptr<Out> out = std::make_shared<Out>();
 };
 
 // An online match the server set up, from MatchController's start line (mk3d-rollback docs/PROTOCOL.md 3.3)
@@ -101,6 +130,13 @@ public:
     void setAutoplay(const QString& how) { autoplay_ = how; }
     // tests: each online match's state hash every 300 frames goes to this file (played or watched), as --net-test's
     void setHashLog(const QString& path) { hashLog_ = path; }
+    // run-ahead in local play, 0 to Settings::kMaxRunAhead frames (Settings' runAhead; a change applies from the next
+    // frame). Online matches, spectating and the tests' netplay never run ahead
+    void setRunAhead(int frames) { runAhead_ = frames; }
+    int runAhead() const { return runAhead_.load(); }
+    // --runahead-test: mode ("arcade", "versus", "training") by a script, run-ahead as the test says; ended("test
+    // finished") after its frames, test.out filled
+    void playLocalTest(const QString& set, const QString& mode, const LocalTest& test);
 
     Q_INVOKABLE void stop();
     Q_INVOKABLE void setPaused(bool p);
@@ -139,7 +175,8 @@ signals:
 
 private:
     void launch(const QString& set, const QString& mode, std::shared_ptr<NetConfig> net);
-    void run(QString set, QString mode, std::shared_ptr<NetConfig> net, quint64 generation);
+    void run(QString set, QString mode, std::shared_ptr<NetConfig> net, quint64 generation,
+             std::shared_ptr<LocalTest> localTest);
     void post(std::function<void()> f);
     void fail(quint64 generation, const QString& why);
     void onLinkLine(quint64 generation, const QString& line);
@@ -167,4 +204,6 @@ private:
     bool linkWatch_ = false;   // it is a match this player watches
     std::shared_ptr<feed::WatchFeed> watchFeed_;  // its feeds, while watching
     QString autoplay_, hashLog_;
+    std::atomic<int> runAhead_{0};
+    std::shared_ptr<LocalTest> localTest_;  // --runahead-test: the next local game's script (taken by launch)
 };
