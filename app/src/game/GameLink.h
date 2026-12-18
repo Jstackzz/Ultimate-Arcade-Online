@@ -90,6 +90,9 @@ public:
     Q_INVOKABLE void windowState(bool open, const QString& set, const QString& mode, bool active);
     // the window is about to go: the launcher may take the foreground from this process
     Q_INVOKABLE void allowLauncher();
+    // F3 (HANDOFF P14): what the window shows, the game's own picture and info.txt into a report's folder
+    // (Report.h); the launcher adds its log and sends it to the server. Once in kGapMs at most
+    Q_INVOKABLE void report();
 
 signals:
     void quitRequested();
@@ -111,4 +114,5 @@ private:
     OnlineMirror online_;
     QHash<int, LinkHandle*> handles_;
     QJsonObject lastWindow_;
+    qint64 lastReport_ = 0;
 };

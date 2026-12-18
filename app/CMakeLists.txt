@@ -35,6 +35,7 @@ qt_add_library(ArcadeCommon STATIC
     src/InputHub.cpp src/InputHub.h
     src/LatencyProbe.cpp src/LatencyProbe.h
     src/Library.cpp src/Library.h
+    src/Report.cpp src/Report.h
     src/Settings.cpp src/Settings.h
     src/TestModes.cpp src/TestModes.h
     src/TestPad.cpp src/TestPad.h

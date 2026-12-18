@@ -65,6 +65,9 @@ themselves (up to 55 ms). In Arcade, Versus and Training the app shows the game 
 crouch or the fighter select answers on the next frame, and an attack one frame later. 3 frames answers attacks at
 once too, but quicker moves then skip their first frame. Off turns it off. Online matches never run ahead.
 
+SOMETHING LOOKS WRONG? Press F3 in the game (or in the menus): a picture of what you see, the game's own frame and the
+app's log (without IP addresses or folder names) go to the server for the developers. You need to be signed in.
+
 TRAINING: you against a dummy, with health refilled and the round clock held. The pause menu sets what the dummy
 does (stand, crouch, jump, block, a second controller, or play back what you recorded), switches sides, and goes back
 to the fighter select. At the fighter select you pick your fighter, then the dummy's.

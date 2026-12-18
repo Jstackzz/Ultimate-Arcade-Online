@@ -2,7 +2,7 @@
 folder given, fixed ports. Prints READY <tcp port> <fingerprint> once it listens, then runs until killed.
 
   python -I local_server.py <mk3d-rollback repo> <work folder> <tcp port> <udp port> [accept_timeout=<s>]
-                            [relay_delay=<ms>] [direct_above=<ms>] [apart=<s>]
+                            [relay_delay=<ms>] [direct_above=<ms>] [apart=<s>] [reports=<folder>]
 
 accept_timeout: the seconds a found match waits for its answers (20; shorter makes a "not answered" test quick);
 apart: the seconds two players who declined are kept from each other (90);
@@ -10,7 +10,8 @@ relay_delay: every packet the relay passes on is held that long (a server far aw
 address, a ping over direct_above (100 ms) makes the server try the two directly: Settings, Hide my IP address).
 
 The server's log goes to server.log in the work folder: crash notes (crash_report, answered by crash_ack) as CRASH
-lines.
+lines, F3 reports (report_file parts, report_done, answered by report_saved) as REPORT lines. The reports' files are
+kept in reports= (<work folder>/reports).
 """
 import asyncio
 import logging
@@ -41,7 +42,8 @@ async def main():
         extra["direct_above_ms"] = int(opts["direct_above"])
     cfg = ServerConfig(host="127.0.0.1", port=tcp, udp_port=udp, db_path=os.path.join(work, "s.sqlite"),
                        certfile=os.path.join(work, "c.pem"), keyfile=os.path.join(work, "k.pem"),
-                       mm=MatchmakingConfig(allow_same_ip=True), relay_only=False, **extra)
+                       mm=MatchmakingConfig(allow_same_ip=True), relay_only=False,
+                       reports_dir=opts.get("reports", os.path.join(work, "reports")), **extra)
     srv = Server(cfg)
     await srv.start()
     print("READY", srv.tcp_port, fp, flush=True)

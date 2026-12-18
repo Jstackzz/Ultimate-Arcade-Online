@@ -3,11 +3,14 @@
 #include "../GamePipe.h"
 #include "../GameSession.h"
 #include "../InputHub.h"
+#include "../Report.h"
 #include "../Settings.h"
 #include "../TestPad.h"
 #include "LinkHandle.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
+#include <QFile>
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -203,7 +206,45 @@ void GameLink::onMessage(const QJsonObject& m)
         runStep(str("step"));
     } else if (t == QLatin1String("shot")) {
         shot(str("file"), m.value(QStringLiteral("frame")).toBool());
+    } else if (t == QLatin1String("report")) {  // tests: as F3 (--online-test report_after=)
+        report();
     }
+}
+
+void GameLink::report()
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (now - lastReport_ < report::kGapMs)
+        return;
+    lastReport_ = now;
+    const QString dir = report::newFolder(settings_->dataDir());
+    QJsonArray files;
+    auto save = [&](const QString& name, const QByteArray& data) {
+        QFile f(dir + QLatin1Char('/') + name);
+        if (!data.isEmpty() && f.open(QIODevice::WriteOnly) && f.write(data) == data.size())
+            files.append(name);
+    };
+    // the window, once (grabbing it stalls its drawing for a moment; the game's thread runs on)
+    if (window_ && window_->isVisible())
+        save(QStringLiteral("final.jpg"), report::jpeg(window_->grabWindow()));
+    QImage frame;
+    quint64 serial = 0;
+    if (session_ && session_->frames()->take(frame, serial) && frame.save(dir + QStringLiteral("/frame.png")))
+        files.append(QStringLiteral("frame.png"));
+    const QString set = session_ ? session_->set() : QString();
+    const QString mode = session_ ? session_->mode() : QString();
+    QStringList more{QStringLiteral("shown frame: %1").arg(serial)};
+    if (session_ && session_->linkActive())
+        more << QStringLiteral("match: %1, ping %2 ms, rollback %3 frames, %4")
+                    .arg(session_->linkNames())
+                    .arg(session_->netPing())
+                    .arg(session_->netRollback())
+                    .arg(session_->netStatus());
+    save(QStringLiteral("info.txt"),
+         report::info(QStringLiteral("the game's window"), set, mode, settings_, window_, more).toUtf8());
+    sendLine(QStringLiteral("report: %1 files in %2").arg(files.size()).arg(QFileInfo(dir).fileName()));
+    send({{QStringLiteral("t"), QStringLiteral("report")}, {QStringLiteral("dir"), dir}, {QStringLiteral("set"), set},
+          {QStringLiteral("mode"), mode}, {QStringLiteral("files"), files}});
 }
 
 namespace {
@@ -261,10 +302,12 @@ void GameLink::runStep(const QString& s)
     } else if (s == QLatin1String("f11")) {
         if (w)
             QMetaObject::invokeMethod(w, "toggleFullScreen");
-    } else if (s == QLatin1String("altenter")) {
+    } else if (s == QLatin1String("altenter") || s == QLatin1String("f3")) {
         if (w) {
-            QKeyEvent down(QEvent::KeyPress, Qt::Key_Return, Qt::AltModifier);
-            QKeyEvent up(QEvent::KeyRelease, Qt::Key_Return, Qt::AltModifier);
+            const int key = s == QLatin1String("f3") ? Qt::Key_F3 : Qt::Key_Return;
+            const Qt::KeyboardModifiers mods = s == QLatin1String("f3") ? Qt::NoModifier : Qt::AltModifier;
+            QKeyEvent down(QEvent::KeyPress, key, mods);
+            QKeyEvent up(QEvent::KeyRelease, key, mods);
             QCoreApplication::sendEvent(w, &down);
             QCoreApplication::sendEvent(w, &up);
         }

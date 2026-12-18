@@ -53,6 +53,7 @@ Launcher to game:
 | `notice` | text | a notice for the search banner's toast |
 | `quit` | | end the program |
 | `test`, `shot` | step / file, frame | tests (--shot): a step for the game's window, a picture of it |
+| `report` | | tests: an F3 report now (`--online-test report_after=`) |
 
 Game to launcher:
 
@@ -65,6 +66,7 @@ Game to launcher:
 | `linkStarted`, `linkParked` | set | a server match's game came up in the window / went |
 | `set` | key, value | a setting the game changed (its window's place, the pause menu's volume...) |
 | `call` | name, [arg] | the game's screens calling the online client: accept, decline, declineAndSearchOn, cancelSearch, standDown, stopWatching, leaveLobby, rate(n) |
+| `report` | dir, set, mode, files | F3: the report's folder under `reports` (final.jpg, frame.png, info.txt); the launcher adds its logs and sends it (ReportSender) |
 | `testDone`, `shot` | | tests |
 
 The online state (`online.s`, OnlineMirror on the game's side, the `online` object its QML sees): phase, phaseText,

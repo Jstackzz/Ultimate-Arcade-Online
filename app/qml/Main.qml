@@ -216,6 +216,10 @@ Window {
         anchors.fill: parent
         focus: true
         Keys.onPressed: (e) => {
+            if (e.key === Qt.Key_F3) {  // a report of what the window shows, to the server (ReportSender.h)
+                if (!e.isAutoRepeat) reports.report(win.wantPreview)
+                e.accepted = true; return
+            }
             if (e.key === Qt.Key_F11 || ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && (e.modifiers & Qt.AltModifier))) {
                 win.toggleFullScreen(); e.accepted = true; return  // F11 or Alt+Enter
             }

@@ -154,6 +154,12 @@ play on the MK3D server.
   `crash_ack`; a server match's own crash report then stays quiet, so the server hears of it once. Release builds keep
   their PDBs, and `tools/package.ps1` copies the programs and PDBs to `build\release-<version>`. Checked on a local
   server: a launcher crash sent at the next sign-in, a game crash in a match sent at once, one CRASH line each.
+- F3 reports (after 0.2.1): F3 in the game's window saves a picture of the window, the game's frame and `info.txt`
+  (version, game, mode, the match's ping and rollback, display settings) to `reports\<time>` in the data folder (three
+  kept); the launcher adds the end of `online.log` and of the match's `game.log`, through `report::clean()` (no IP
+  addresses, no user folders), and sends it in parts as MK3D's ReportSender does (`report_file`, `report_done`,
+  `report_saved`). F3 in the launcher reports its own window. Checked in a UMK3 match on a local server
+  (`--online-test report_after=12 window=1`): the report saved by the server, the two players' checkpoints equal.
 
 ### Online
 

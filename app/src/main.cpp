@@ -54,8 +54,11 @@
 //                                      plays the match with a script ("attack" walks in and punches, "idle" stands);
 //                                      two of these, each with its own MKA_DATA_DIR, play a whole online match (or a
 //                                      lobby's: one hosts, the other joins). tools/py/local_server.py runs a server
-//                                      MKA_TEST_CRASH=game crashes the game at its 300th frame shown: its crash
-//                                      note goes to the server ("crash note" in online.log)
+//                [report_after=<seconds>] [window=1]   F3 reports: that long into each match the game makes one, as
+//                                      F3 in its window, and the launcher sends it ("report: Report sent, thank
+//                                      you."); window=1 gives the game its window (as the settings place it), so the
+//                                      report has a picture of it. MKA_TEST_CRASH=game crashes the game at its 300th
+//                                      frame shown: its crash note goes to the server ("crash note" in online.log)
 //   UltimateArcade.exe --input-test [steps]
 //                                      InputHub under a script, with virtual controllers and no window: what every
 //                                      button, trigger and key gives the games and the menus is printed, and the
@@ -130,9 +133,12 @@ static int OnlineTest(QGuiApplication& app, const QStringList& args)
         fprintf(stdout, "%s\n", qPrintable(line));
         fflush(stdout);
     };
-    // the games play in the game's own process, without a window there (--headless), by script
+    // the games play in the game's own process, without a window there (--headless; window=1: with one, as the
+    // settings place it), by script
     GameHost host(&settings);
-    QStringList gameArgs{QStringLiteral("--headless"), QStringLiteral("autoplay=") + kv.value("autoplay", "idle")};
+    QStringList gameArgs{QStringLiteral("autoplay=") + kv.value("autoplay", "idle")};
+    if (kv.value("window") != QLatin1String("1"))
+        gameArgs << QStringLiteral("--headless");
     if (kv.contains("hashlog"))
         gameArgs << QStringLiteral("hashlog=") + kv.value("hashlog");
     if (kv.contains("roms"))
@@ -151,20 +157,28 @@ static int OnlineTest(QGuiApplication& app, const QStringList& args)
         });
         QObject::connect(&host, &GameHost::windowChanged, &keepAwake, &KeepAwake::update);
         QObject::connect(&hub, &OnlineHub::matchChanged, &keepAwake, &KeepAwake::update);
-        // crash notes, as the app sends them (ReportSender.h)
+        // crash notes and F3 reports, as the app sends them (ReportSender.h)
         ReportSender reports(hub.server(), &settings);
         QObject::connect(&hub, &OnlineHub::signedIn, &reports, &ReportSender::sendCrashNote);
         QObject::connect(&host, &GameHost::crashed, &reports,
                          [&reports] { QTimer::singleShot(500, &reports, &ReportSender::sendCrashNote); });
         QObject::connect(&reports, &ReportSender::notice, &app, [&](const QString& t) { out(QStringLiteral("report: ") + t); });
         // leave_after=N: N seconds into a match its player leaves it (the pause menu's LEAVE MATCH), as Online
-        // Practice ends
+        // Practice ends. report_after=N: N seconds into each match the game makes an F3 report (as F3 in its window)
         const int leaveAfter = kv.value("leave_after", "0").toInt();
+        const int reportAfter = kv.value("report_after", "0").toInt();
         QObject::connect(&host, &GameHost::message, &hub, [&](const QJsonObject& m) {
+            if (m.value(QStringLiteral("t")).toString() == QLatin1String("report"))
+                reports.fromGame(m);
             if (m.value(QStringLiteral("t")).toString() != QLatin1String("status"))
                 return;
             const QString line = m.value(QStringLiteral("line")).toString();
             out(QStringLiteral("game: ") + line);
+            if (reportAfter > 0 && line.startsWith(QLatin1String("in_match")))
+                QTimer::singleShot(reportAfter * 1000, &hub, [&] {
+                    out(QStringLiteral("test: F3"));
+                    host.send({{QStringLiteral("t"), QStringLiteral("report")}});
+                });
             if (leaveAfter > 0 && line.startsWith(QLatin1String("in_match")))
                 QTimer::singleShot(leaveAfter * 1000, &hub, [&] {
                     out(QStringLiteral("test: leaving the match"));
@@ -309,12 +323,19 @@ int main(int argc, char* argv[])
     });
     QObject::connect(&gameHost, &GameHost::windowChanged, &keepAwake, &KeepAwake::update);
     QObject::connect(&online, &OnlineHub::matchChanged, &keepAwake, &KeepAwake::update);
-    // crash notes to the server once signed in (ReportSender.h); their toasts are the hub's
+    // crash notes and F3 reports to the server once signed in (ReportSender.h); their toasts are the hub's
     ReportSender reports(online.server(), &settings);
     QObject::connect(&online, &OnlineHub::signedIn, &reports, &ReportSender::sendCrashNote);
     QObject::connect(&gameHost, &GameHost::crashed, &reports,
                      [&reports] { QTimer::singleShot(500, &reports, &ReportSender::sendCrashNote); });
+    QObject::connect(&gameHost, &GameHost::message, &reports, [&reports](const QJsonObject& m) {
+        if (m.value(QStringLiteral("t")).toString() == QLatin1String("report"))
+            reports.fromGame(m);
+    });
     QObject::connect(&reports, &ReportSender::notice, &online, &OnlineHub::notice);
+    reports.setInfo([&online] {
+        return QStringList{QStringLiteral("online: %1, %2").arg(online.state(), online.phase())};
+    });
     Updater updater;   // asks GitHub for a newer release once, quietly; the menus offer it (UpdatePrompt.qml)
     // a change of controls (Settings, CONTROLS) goes to the game's process as the other settings do
     QObject::connect(&input, &InputHub::bindingsChanged, &gameHost, [&gameHost] {
@@ -403,9 +424,12 @@ int main(int argc, char* argv[])
     engine.rootContext()->setContextProperty("library", &library);
     engine.rootContext()->setContextProperty("online", &online);
     engine.rootContext()->setContextProperty("updater", &updater);
+    engine.rootContext()->setContextProperty("reports", &reports);
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     engine.loadFromModule("MKArcade", "Main");
+    if (!engine.rootObjects().isEmpty())
+        reports.setWindow(qobject_cast<QQuickWindow*>(engine.rootObjects().first()));
     crashnote::armMainCrash();  // tests: MKA_TEST_CRASH=launcher-main
 
     // tests: what the game's process prints comes out with the launcher's lines (its output is the launcher's)
@@ -489,7 +513,8 @@ int main(int argc, char* argv[])
         };
         // steps: menu buttons (accept, down...), "wait:<ms>", keys a player presses in a game ("key:enter", "key:u":
         // pressed for a tenth of a second, as the keyboard would; "hold:esc:1200" held that long; "key:esc" the pause menu; "key:f11" switches full
-        // screen as F11 does; "key:altenter" is Alt+Enter as the keyboard gives it to the window the player is in),
+        // screen as F11 does; "key:altenter" is Alt+Enter, "key:f3" F3 (a report), as the keyboard gives them to the
+        // window the player is in),
         // "type:<text>" (typed into the on-screen keyboard, as a keyboard does) and
         // "snap:<name>" (a picture now, out-<name>.png beside the last one), "focus:launcher" and "focus:game" (that
         // window is brought forward and made the active one, as Alt+Tab would; both windows' states are printed), "close:game"
@@ -633,15 +658,19 @@ int main(int argc, char* argv[])
                     else
                         QMetaObject::invokeMethod(win, "toggleFullScreen");
                 });
-            } else if (s == QLatin1String("key:altenter")) {
-                // Alt+Enter, as the keyboard gives it, to the window the player is in (its own keys decide)
-                QTimer::singleShot(t, Qt::PreciseTimer, win, [win, inGame, toGame] {
+            } else if (s == QLatin1String("key:altenter") || s == QLatin1String("key:f3")) {
+                // Alt+Enter, or F3 (a report), as the keyboard gives it, to the window the player is in (its own keys
+                // decide)
+                const bool f3 = s == QLatin1String("key:f3");
+                QTimer::singleShot(t, Qt::PreciseTimer, win, [win, inGame, toGame, f3] {
                     if (inGame()) {
-                        toGame(QStringLiteral("altenter"));
+                        toGame(f3 ? QStringLiteral("f3") : QStringLiteral("altenter"));
                         return;
                     }
-                    QKeyEvent down(QEvent::KeyPress, Qt::Key_Return, Qt::AltModifier);
-                    QKeyEvent up(QEvent::KeyRelease, Qt::Key_Return, Qt::AltModifier);
+                    const int key = f3 ? Qt::Key_F3 : Qt::Key_Return;
+                    const Qt::KeyboardModifiers mods = f3 ? Qt::NoModifier : Qt::AltModifier;
+                    QKeyEvent down(QEvent::KeyPress, key, mods);
+                    QKeyEvent up(QEvent::KeyRelease, key, mods);
                     QCoreApplication::sendEvent(win, &down);
                     QCoreApplication::sendEvent(win, &up);
                 });

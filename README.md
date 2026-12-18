@@ -25,6 +25,7 @@ hub tiles, tabbed settings, an on-screen keyboard, a pause menu, all steered wit
 | Run-ahead | Arcade, Versus and Training show the game 2 frames on (Settings, DISPLAY: Off, 1, 2 or 3), so a step, a crouch and the select screens answer on the next frame and an attack a frame later (the games' own lag is 2 and 3 frames); online play never runs ahead |
 | Keep awake | while a game's window is open or the online client is busy (a search, a match, a match watched), the PC does not sleep and the screen does not go dark |
 | Crash notes | a crash of either program writes `crash.txt` and `crash.dmp` in the data folder; the launcher sends the note (not the dump) to the server once signed in, and still says the game closed |
+| F3 reports | F3 in the game's window or the launcher sends the server a picture of the window, the game's own frame, the settings and the end of the log (no IP addresses, no user folders) |
 | First start | on a PC that never signed in, the first PRESS START asks for an account (make one, or sign in), as the MK3D launcher does; B is "later" |
 | Online without a server | Direct Connect (host or join by address) |
 | Ranked, Kasual, Lobbies, Online Practice, Leaderboard | done, on the MK3D server (the same accounts): checked end to end on a local copy of the server, two copies of the app playing by themselves (UMK3 and MK1 Kasual, an MK2 ranked set of 3, an MK3 lobby, a UMK3 practice room). The server change that adds the arcade games (`mk3d-rollback/server`) is live on the Oracle server since 2026-11-24 |
@@ -118,6 +119,11 @@ screen stays on; the menus alone (their previews included) let it sleep as usual
 once signed in (a crash of the game's program at once, one of its own at the next start) and renames it
 `crash-sent.txt`; the dump stays on the PC.
 
+**F3** sends a report of what you see: in the game's window a picture of the window, the game's own frame and a note of
+the game, mode, match and display settings; in the launcher a picture of the launcher. The end of the log goes with
+it, without IP addresses or user folders. It needs the sign-in; a toast says it went ("Report sent, thank you.") or
+why not.
+
 **Updates**: at each start the app asks GitHub for a newer release and, if there is one, offers it in the menus (A to
 update now, B for later). Updating downloads the zip, checks it, replaces the app's files and starts the new version;
 the roms folder, the settings and the sign-in stay.
@@ -194,7 +200,7 @@ UltimateArcade.exe --net-test set=mk2 side=2 port=7401 peer=127.0.0.1:7403 delay
 (`--delay` is one way, so 60 is a 120 ms round trip; also `--dup`, `--reorder`, `--duration`.)
 `UltimateArcade.exe --shot out.png --nav start,down,accept` presses menu buttons and saves the window as a picture (with
 `QSG_RENDER_LOOP=basic` when the window may be behind others, or its transitions never finish). Other steps:
-`wait:<ms>`, `key:<name>` (a key a player presses in a game), `type:<text>` (typed into the on-screen keyboard) and
+`wait:<ms>`, `key:<name>` (a key a player presses in a game; `key:f3` a report), `type:<text>` (typed into the on-screen keyboard) and
 `snap:<name>` (a picture part-way, `out-<name>.png`). While a game is open the game's program saves its window too
 (`out-game.png`), and the steps go to the window in front, as a player's presses would; `focus:launcher|game`,
 `g`-prefixed mouse steps (`gclick:x,y`) for the game's window, and with `--vpad` a virtual controller in both programs
@@ -226,6 +232,11 @@ Settings say; `accept=0` leaves a found match unanswered) and plays: `attack` wa
 ranked set; `lobby=host` and `lobby=join` a lobby match; `mode=sparring codefile=<file> leave_after=25` a practice
 room (its code passed through the file) that the host leaves. `tools/py/server_activity.py` shows who is on a live
 server (before a deploy restarts it).
+`report_after=<seconds>` makes an F3 report that far into each match (`window=1` gives the game its window, so
+the report has its picture), and `MKA_TEST_CRASH=game` crashes the game's program at its 300th frame shown
+(`launcher`: the launcher's game thread, `launcher-main` and `game-main`: their main threads 3 s after start); the
+crash note goes to the server. `local_server.py` writes the server's log to `server.log` in its work folder
+(`CRASH` and `REPORT` lines) and keeps the reports in `reports`. `KeepAwake`'s switches are in `online.log`.
 
 A whole tournament: `tour=host|join|quick` (with `size=8|16`, `double=1`, `start=<players>`, `codefile=<file>`,
 `expect_place=<n>`) makes or joins one, says ready for each of its matches and passes once it is over, printing the
