@@ -2,7 +2,8 @@
 // --latency-test: how long a press on a controller takes to reach the screen, and where that time goes.
 //
 // One of SDL's virtual controllers stands in for player 1's (the PC's own are left out) and is pressed at known
-// moments by a script on its own thread: START, then directions on the fighter select, then HIGH PUNCH in the fight.
+// moments by a script on its own thread: START, then directions on the fighter select, then HIGH PUNCH, DOWN (crouch)
+// and RIGHT (a step) in the fight.
 // Along the way each step says when it happened, on one clock (QueryPerformanceCounter):
 //   - the press itself (t0), and when the controllers' poll first gave it to the games (seen);
 //   - GameSession: when each frame read the controllers (read) and when it was done and handed over (done);
@@ -54,11 +55,11 @@ public:
     // InputHub: what it gives player 1's game now
     void padsSeen(uint16_t p1);
     // game thread, local play: the controllers as given to the core for this frame (before it runs), and the frame
-    // done and handed over as `serial` (FrameBox's); again() is what the session does after each frame (the select
-    // screen's clock held), for the frames played again
+    // done and handed over as `serial` (FrameBox's); step(p1, p2) plays a frame again as the session's tick does (the
+    // select screen's clock held, run-ahead), leaving the picture it would show in the core's
     void setFrameRate(double fps) { fps_ = fps; }
     void beforeFrame(EmuCore& core, uint64_t frame, uint16_t p1, uint16_t p2);
-    void afterFrame(EmuCore& core, uint64_t frame, quint64 serial, const std::function<void()>& again);
+    void afterFrame(EmuCore& core, uint64_t frame, quint64 serial, const std::function<void(uint16_t, uint16_t)>& step);
     // render thread: this window's picture carries the marker; the frame the renderer took; the window presented
     bool marks(const QQuickWindow* window) const { return window && window == window_; }
     void synced(quint64 serial);

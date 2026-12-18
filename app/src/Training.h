@@ -121,6 +121,9 @@ public:
     void pads(uint16_t pad0, uint16_t pad1, uint16_t& p1, uint16_t& p2);
     // after each frame: the RAM writes, and what was asked for (back to fighter select, a recording)
     void afterFrame();
+    // after each frame run ahead of the real one (GameSession's RunAhead): only the RAM writes the picture shows (the
+    // refills, the held clock), from what the last real frame found; nothing else is looked at or changed
+    void keepAhead() const;
 
     bool testing() const;
     // --training-test: plays the whole script; false when stopped. gameFrame: what the game loop does after each of
@@ -131,6 +134,7 @@ public:
 
 private:
     void scan();  // the process list after a frame: the clock process (clock_), who is choosing a fighter (choosing_)
+    void refill() const;  // in a fight: health, the bars, the clock and the run meter as the options keep them
     void showPicking();  // whose fighter is picked now, for the hint (Training::picking)
     void backToSelect();
     uint16_t dummyPad(int how);

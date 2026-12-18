@@ -1,6 +1,7 @@
 #include "Training.h"
 
 #include "EmuCore.h"
+#include "GameSession.h"
 #include "Settings.h"
 
 #include <QDir>
@@ -362,7 +363,7 @@ void Trainer::backToSelect()
         endRecording();
     core_.loadState(select_.data(), uint32_t(select_.size()));
     // the state has the game's random numbers too: a few frames, not the same number each time, move them on
-    const int more = int(QRandomGenerator::global()->bounded(60));
+    const int more = int(PlayRandom() % 60);
     for (int i = 0; i < more; i++) {
         core_.setPads(0, 0);
         core_.runFrame(false);
@@ -462,6 +463,32 @@ void Trainer::pads(uint16_t pad0, uint16_t pad1, uint16_t& p1, uint16_t& p2)
     frame_++;
 }
 
+void Trainer::refill() const
+{
+    if (opt_->health()) {
+        for (int p = 0; p < 2; p++) {
+            put(ram_->health[p], ram_->healthFull);
+            if (ram_->pending[p])
+                put(ram_->pending[p], 0);
+            for (const GameRam::Word& w : ram_->bar[p])
+                if (w.offset)
+                    put(w.offset, w.value);
+        }
+    }
+    if (opt_->timerHeld())
+        put(clock_ + 24, 11);
+    if (opt_->run() && ram_->run[0]) {
+        put(ram_->run[0], ram_->runFull);
+        put(ram_->run[1], ram_->runFull);
+    }
+}
+
+void Trainer::keepAhead() const
+{
+    if (ram_ && clock_ != 0)
+        refill();
+}
+
 void Trainer::afterFrame()
 {
     if (ram_) {
@@ -472,22 +499,7 @@ void Trainer::afterFrame()
                 if (ram_->run[p])
                     lowRun_[p] = std::min(lowRun_[p], int(word(ram_->run[p])));
             }
-            if (opt_->health()) {
-                for (int p = 0; p < 2; p++) {
-                    put(ram_->health[p], ram_->healthFull);
-                    if (ram_->pending[p])
-                        put(ram_->pending[p], 0);
-                    for (const GameRam::Word& w : ram_->bar[p])
-                        if (w.offset)
-                            put(w.offset, w.value);
-                }
-            }
-            if (opt_->timerHeld())
-                put(clock_ + 24, 11);
-            if (opt_->run() && ram_->run[0]) {
-                put(ram_->run[0], ram_->runFull);
-                put(ram_->run[1], ram_->runFull);
-            }
+            refill();
         }
         // The join left the battle number at 1, and it stays there for the whole match. With the refills off a
         // match can end: the winner goes on to the next (2), or after a draw nobody does (0). Either way training

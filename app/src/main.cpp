@@ -14,7 +14,17 @@
 //                                      without a window: Training mode played by a script (attacks against each
 //                                      dummy for frames frames in all, a recording, the other side, the run meter,
 //                                      back to fighter select, a match won with the refills off), health, clock and
-//                                      run meter into log every 300 frames; its last line is RESULT ok or FAILED
+//                                      run meter into log every 300 frames; its last line is RESULT ok or FAILED.
+//                                      Its frames run ahead as the player's setting says (runahead=0-3 to choose),
+//                                      undrawn: the log is the same either way
+//   UltimateArcade.exe --runahead-test set=umk3 mode=arcade|versus|training frames=3000 [ahead=0,1,2,3] [paced=0]
+//                [log=<file>] [roms=<folder>]
+//                                      without a window or sound: local play by a script (both players' inputs from
+//                                      the frame number) once per run-ahead, from the same start (MKA_TEST_SEED makes
+//                                      the stages the same too); prints what a tick costs (the real frame, the save,
+//                                      a frame run ahead, the load, ticks late) and checks each run against the one
+//                                      without: the same sound every frame, the same state every 300 frames, and on
+//                                      ticks whose inputs stayed the same the picture of the real frame N on
 //   UltimateArcade.exe --online-test name=a pass=secret game=umk3 ranked=0 matches=1 autoplay=attack
 //                [server=127.0.0.1:7777 fp=<sha256 hex>] [port=7201] [roms=<folder>] [timeout=300]
 //                [lobby=host|join [mode=kombat|sparring] [codefile=<file>]] [leave_after=<seconds>]
@@ -187,6 +197,8 @@ int main(int argc, char* argv[])
         return NetTest(app, args);
     if (args.contains(QStringLiteral("--training-test")))
         return TrainingTest(app, args);
+    if (args.contains(QStringLiteral("--runahead-test")))
+        return RunAheadTest(app, args);
     if (args.contains(QStringLiteral("--online-test")))
         return OnlineTest(app, args);
     if (args.contains(QStringLiteral("--input-test")))
@@ -198,10 +210,11 @@ int main(int argc, char* argv[])
     font.setPixelSize(18);
     app.setFont(font);
 
-    // development: --latency-test set=umk3 [presses=10] [out=<csv>] [fullscreen=1]: Arcade on that game from the
-    // launcher, as a player starts it; the game's process (UltimateArcadeGame.exe) runs the probe on its window,
-    // 1600x900 (or full screen) and kept on top, with a virtual controller pressed by a script, and prints how long
-    // each press took to reach the screen (LatencyProbe.h); then the app quits. The PC's own controllers are left out
+    // development: --latency-test set=umk3 [presses=10] [out=<csv>] [fullscreen=1] [runahead=0-3, else the setting's]:
+    // Arcade on that game from the launcher, as a player starts it; the game's process (UltimateArcadeGame.exe) runs
+    // the probe on its window, 1600x900 (or full screen) and kept on top, with a virtual controller pressed by a
+    // script, and prints how long each press took to reach the screen (LatencyProbe.h); then the app quits. The PC's
+    // own controllers are left out
     QMap<QString, QString> probeArgs;
     const bool probe = args.contains(QStringLiteral("--latency-test"));
     if (probe)
@@ -299,7 +312,7 @@ int main(int argc, char* argv[])
         gameArgs << QStringLiteral("--vpad");
     if (probe) {
         gameArgs << QStringLiteral("--latency-test");
-        for (const char* key : {"set", "presses", "out"})
+        for (const char* key : {"set", "presses", "out", "runahead"})
             if (probeArgs.contains(key))
                 gameArgs << QString::fromLatin1(key) + '=' + probeArgs.value(key);
     }

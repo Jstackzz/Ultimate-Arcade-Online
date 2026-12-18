@@ -1,6 +1,6 @@
 # Ultimate Arcade Online: what is done, what is next
 
-Updated 2026-12-14. How to build, play and test is in the [README](../README.md), the toolchain in
+Updated 2026-12-18. How to build, play and test is in the [README](../README.md), the toolchain in
 [SETUP.md](SETUP.md).
 
 Ultimate Arcade Online (called MK Arcade Online up to 0.1.2) plays the four arcade Mortal Kombat games (Mortal
@@ -135,6 +135,14 @@ play on the MK3D server.
 - Full screen (0.2.1): a game window closed full screen came back without a frame and could not be made full screen
   again; Qt's hidden window state is now cleared before it opens. Alt+Enter switches like F11. Windows taking the focus
   away for a moment while the window opens no longer pauses the game.
+- Run-ahead (after 0.2.1): Arcade, Versus and Training show the game 2 frames on by default (Settings, DISPLAY: Off,
+  1, 2, 3; `GameSession.cpp`'s `RunAhead`: the real frame, a save, N frames more with the same inputs, the last one
+  shown, a load). The games' own lag, measured with `--latency-test`, is 2 frames for a step, a crouch and the select
+  screens and 3 for an attack: at 2 the first answer on the next frame and an attack a frame later, for about 3 ms of
+  the 18.3 ms frame. At 3 the quicker ones lose their first frame (`--runahead-test` counts it), so 2 is the default.
+  Sound, Training's dummy, the held select clock and every test's state stay the real frames'; online play, spectating
+  and `kNetSync` are untouched. MK1's DAC filter, which rollback's state never kept, is saved apart for it
+  (`MKA_ExtraSave`), or MK1's sound came out different. Measurements: docs/GAME-PROCESS.md.
 
 ### Online
 
@@ -179,7 +187,9 @@ play on the MK3D server.
   an empty `roms` folder, a readme and the licenses. Checked unzipped on its own, with no Qt on its path.
 - Test tools: `tools/py/coretest.py` (boots sets, checks replays); `--net-test` (two copies with rollback, comparing
   state hashes); `--online-test` with `tools/py/local_server.py` (whole online matches on one PC); `--shot` (presses
-  menu buttons and saves pictures); `tools/py/server_activity.py` (who is on the live server, before a deploy).
+  menu buttons and saves pictures); `--latency-test` (a press to the screen, stage by stage); `--runahead-test` (local
+  play by script at each run-ahead: its cost per tick, and the sound, states and pictures against run-ahead off);
+  `tools/py/server_activity.py` (who is on the live server, before a deploy).
 
 ### Taken out
 

@@ -8,7 +8,7 @@ The menus follow the idea of *Mortal Kombat: Legacy Kollection*, simpler: a titl
 whose selected card plays that game's own attract mode (and blurs it across the whole screen), a row of modes, online
 hub tiles, tabbed settings, an on-screen keyboard, a pause menu, all steered with a controller (or the keyboard).
 
-## Status (2026-12-17)
+## Status (2026-12-18)
 
 | piece | state |
 |---|---|
@@ -22,6 +22,7 @@ hub tiles, tabbed settings, an on-screen keyboard, a pause menu, all steered wit
 | Controls | Settings, CONTROLS: each player's buttons and keys, remapped; by default the triggers block and the bumpers run (0.2.0) |
 | Updates | the app finds a newer release on GitHub and offers it; A downloads it and restarts into it (0.2.0) |
 | Local play | Arcade (1P) and Versus (2P); START puts in the credits and joins |
+| Run-ahead | Arcade, Versus and Training show the game 2 frames on (Settings, DISPLAY: Off, 1, 2 or 3), so a step, a crouch and the select screens answer on the next frame and an attack a frame later (the games' own lag is 2 and 3 frames); online play never runs ahead |
 | First start | on a PC that never signed in, the first PRESS START asks for an account (make one, or sign in), as the MK3D launcher does; B is "later" |
 | Online without a server | Direct Connect (host or join by address) |
 | Ranked, Kasual, Lobbies, Online Practice, Leaderboard | done, on the MK3D server (the same accounts): checked end to end on a local copy of the server, two copies of the app playing by themselves (UMK3 and MK1 Kasual, an MK2 ranked set of 3, an MK3 lobby, a UMK3 practice room). The server change that adds the arcade games (`mk3d-rollback/server`) is live on the Oracle server since 2026-11-24 |
@@ -98,6 +99,14 @@ the box over the side being picked says whose it is.
 **Training while searching** (Settings, ONLINE, on by default): a Ranked or Kasual search opens that game's Training
 while you wait, with the search at the bottom of the screen. A match found ends Training and starts in the same window
 (with auto-accept off, A accepts it there). CANCEL SEARCH in the pause menu stops the search and keeps you training.
+
+**Run-ahead** (Settings, DISPLAY, 2 frames by default): the games answer a press 2 frames late on the select screens
+and when moving, and 3 frames late for an attack. In Arcade, Versus and Training the app runs each frame, then that many
+more with the same buttons held, shows the last, and goes back: the picture is that many frames ahead, the game, its
+sound and its rules are not. At 2 a step, a crouch and the fighter select answer on the next frame and an attack a
+frame later; 3 answers an attack at once too, but the quicker ones lose their first frame. Off, 1, 2 and 3 cost about
+1, 2, 3 and 4 ms of the game's 18.3 ms frame. Online matches never run ahead (rollback is their way):
+[docs/GAME-PROCESS.md](docs/GAME-PROCESS.md) has the measurements.
 
 **Updates**: at each start the app asks GitHub for a newer release and, if there is one, offers it in the menus (A to
 update now, B for later). Updating downloads the zip, checks it, replaces the app's files and starts the new version;
@@ -183,7 +192,15 @@ UltimateArcade.exe --net-test set=mk2 side=2 port=7401 peer=127.0.0.1:7403 delay
 
 `UltimateArcade.exe --latency-test set=umk3 presses=12` starts Arcade from the launcher as a player does and measures,
 in the game's program, how long a controller press takes to reach the screen, stage by stage (the game's own lag
-frames apart from the app's): docs/GAME-PROCESS.md.
+frames apart from the app's; `runahead=0-3` sets run-ahead for the run): docs/GAME-PROCESS.md.
+
+`UltimateArcade.exe --runahead-test set=umk3 mode=arcade|versus|training frames=3000 ahead=0,1,2,3` plays local play
+by a script, without a window or sound, once per run-ahead from the same start (`MKA_TEST_SEED=<n>` makes the random
+stages the same too), and prints what a tick costs (the real frame, the save, the frames run ahead, the load, ticks
+late) and how each run compares with the one without run-ahead: the same sound every frame, the same state every 300
+frames, and, on ticks whose inputs stayed the same, the picture of the real game N frames on (`RESULT ok`). `paced=0`
+runs as fast as it can. `--training-test ... runahead=<N>` plays Training with run-ahead: with `MKA_TEST_SEED` set its
+log is the same at every N.
 
 A whole online match on this PC, against a local copy of the server (fresh database and certificate):
 

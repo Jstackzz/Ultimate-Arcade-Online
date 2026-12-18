@@ -60,6 +60,11 @@ Alt+Enter switches the window you are in. A game in a window remembers its own p
 
 Local play: ARCADE for one player, VERSUS for two controllers. START puts in the credits and joins.
 
+RUN-AHEAD (Settings, DISPLAY; 2 frames unless you change it): the arcade games answer a button 2 or 3 frames late by
+themselves (up to 55 ms). In Arcade, Versus and Training the app shows the game that many frames ahead, so a step, a
+crouch or the fighter select answers on the next frame, and an attack one frame later. 3 frames answers attacks at
+once too, but quicker moves then skip their first frame. Off turns it off. Online matches never run ahead.
+
 TRAINING: you against a dummy, with health refilled and the round clock held. The pause menu sets what the dummy
 does (stand, crouch, jump, block, a second controller, or play back what you recorded), switches sides, and goes back
 to the fighter select. At the fighter select you pick your fighter, then the dummy's.

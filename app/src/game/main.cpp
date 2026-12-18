@@ -5,12 +5,14 @@
 // through an online match), runs the core, rollback and the game's screens, and ends when the launcher says so or goes.
 //
 //   UltimateArcadeGame.exe --host <pipe> --launcher-pid <pid> [--headless] [autoplay=attack|idle] [hashlog=<file>]
-//                [--windowed WxH] [--roms <folder>] [--vpad] [--latency-test set=umk3 presses=10 out=<csv>]
+//                [--windowed WxH] [--roms <folder>] [--vpad] [--latency-test set=umk3 presses=10 out=<csv>
+//                [runahead=0-3]]
 //                                      as the launcher starts it (the rest for its tests: --online-test's copies play
 //                                      without a window, --shot's windows have a fixed size, --vpad has a virtual
 //                                      controller in place of the PC's, --latency-test measures a press's way to
 //                                      the screen, LatencyProbe.h)
-//   UltimateArcadeGame.exe --net-test ... | --training-test ...   as UltimateArcade.exe's (main.cpp there)
+//   UltimateArcadeGame.exe --net-test ... | --training-test ... | --runahead-test ...   as UltimateArcade.exe's
+//                                      (main.cpp there)
 // Started by itself (a double-click), it starts the launcher instead.
 #include "../GameSession.h"
 #include "../GameView.h"
@@ -57,6 +59,8 @@ int main(int argc, char* argv[])
         return NetTest(app, args);
     if (args.contains(QStringLiteral("--training-test")))
         return TrainingTest(app, args);
+    if (args.contains(QStringLiteral("--runahead-test")))
+        return RunAheadTest(app, args);
     auto value = [&](const char* name) {
         const int i = args.indexOf(QLatin1String(name));
         return i >= 0 && i + 1 < args.size() ? args.at(i + 1) : QString();
@@ -111,6 +115,14 @@ int main(int argc, char* argv[])
         pad.attach();
     Training training(&settings);
     GameSession session(input.get());
+    // run-ahead in local play (Settings, DISPLAY), as the settings say and whenever they change (--latency-test's
+    // runahead= holds it for that run)
+    const int runAheadHeld = kv.value("runahead", "-1").toInt();
+    auto applyRunAhead = [&] {
+        session.setRunAhead(qBound(0, runAheadHeld >= 0 ? runAheadHeld : settings.runAhead(), Settings::kMaxRunAhead));
+    };
+    applyRunAhead();
+    QObject::connect(&settings, &Settings::changed, &session, applyRunAhead);
     Library library(&settings);
     if (kv.contains("autoplay"))
         session.setAutoplay(kv.value("autoplay"));

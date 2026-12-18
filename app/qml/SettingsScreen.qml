@@ -40,7 +40,14 @@ Item {
             {label: "Picture", kind: "choice", values: ["4:3, as the arcade monitor", "Stretch to the screen", "Whole pixels"],
              get: () => Math.max(0, root.scaleModes.indexOf(appSettings.scaleMode)), set: (i) => appSettings.scaleMode = root.scaleModes[i]},
             {label: "Filter", kind: "choice", values: ["Sharp", "Smooth"], get: () => appSettings.smooth ? 1 : 0,
-             set: (i) => appSettings.smooth = (i === 1)}
+             set: (i) => appSettings.smooth = (i === 1)},
+            {label: "Run-ahead (Arcade, Versus, Training)", kind: "choice",
+             values: ["Off", "1 frame", "2 frames", "3 frames"],
+             get: () => appSettings.runAhead, set: (i) => appSettings.runAhead = i,
+             help: "The games answer a press 2 frames late on the fighter select and when moving, and 3 frames late for an " +
+                   "attack. Run-ahead shows the game that many frames on, so a press shows that much sooner. 2 (the default) " +
+                   "answers moves and the select screens at once, and attacks a frame later. 3 answers attacks at once too, " +
+                   "but anything quicker loses the first frame of what it does. Online matches never run ahead."}
         ],
         [
             {label: "Game volume", kind: "slider", get: () => appSettings.volume, set: (v) => appSettings.volume = v},

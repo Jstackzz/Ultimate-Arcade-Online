@@ -226,7 +226,8 @@ void LatencyProbe::beforeFrame(EmuCore& core, uint64_t frame, uint16_t p1, uint1
     }
 }
 
-void LatencyProbe::afterFrame(EmuCore& core, uint64_t frame, quint64 serial, const std::function<void()>& again)
+void LatencyProbe::afterFrame(EmuCore& core, uint64_t frame, quint64 serial,
+                              const std::function<void(uint16_t, uint16_t)>& step)
 {
     const int64_t t = now();
     {
@@ -241,16 +242,14 @@ void LatencyProbe::afterFrame(EmuCore& core, uint64_t frame, quint64 serial, con
     cap_.hash.push_back(PictureHash(core));
     if (cap_.hash.size() < size_t(kAgain))
         return;
-    // the same frames again from the state before the press, without it: the first picture that differs answered it
+    // the same frames again from the state before the press, without it: the first picture shown that differs
+    // answered it (with run-ahead, the picture of a frame run ahead: the session's step plays it so)
     std::vector<uint8_t> live(core.stateSize());
     live.resize(core.saveState(live.data(), uint32_t(live.size())));
     core.loadState(cap_.state.data(), uint32_t(cap_.state.size()));
     int64_t e = -1;
     for (size_t i = 0; i < cap_.pads.size(); i++) {
-        core.setPads(uint16_t(cap_.pads[i].first & ~cap_.bit), cap_.pads[i].second);
-        core.runFrame(true);
-        if (again)
-            again();
+        step(uint16_t(cap_.pads[i].first & ~cap_.bit), cap_.pads[i].second);
         if (PictureHash(core) != cap_.hash[i]) {
             e = int64_t(cap_.n + i);
             break;
@@ -338,6 +337,16 @@ void LatencyProbe::script()
     // the fight: HIGH PUNCH
     for (int i = 0; i < opt_.presses && !stop_.load(); i++) {
         press(make("fight", SDL_GAMEPAD_BUTTON_WEST, pad::HighPunch, true));
+        gap();
+    }
+    // more of the fight, whose own lag may differ from a punch's (run-ahead past it skips the first frames of what a
+    // press does): crouching, a step forward
+    for (int i = 0; i < opt_.presses && !stop_.load(); i++) {
+        press(make("crouch", SDL_GAMEPAD_BUTTON_DPAD_DOWN, pad::Down, true));
+        gap();
+    }
+    for (int i = 0; i < opt_.presses && !stop_.load(); i++) {
+        press(make("step", SDL_GAMEPAD_BUTTON_DPAD_RIGHT, pad::Right, true));
         gap();
     }
     sleepMs(1500);  // the last press's frames played again
