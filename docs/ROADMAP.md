@@ -212,8 +212,8 @@ section.
    updater against a real release (the first it can offer is the one after 0.2.0). All were checked on one PC
    against a local copy of the server, not yet on the live one.
 5. **A shorter wait after a decline, on the server.** After a decline, or a found match nobody answers, the server
-   keeps the two players apart for 90 s (`apart_after_decline`). With matches accepted automatically only a
-   deliberate decline does that now. A shorter wait for the arcade product is a server change: only with the
+   keeps the two players apart for 90 s (`apart_after_decline`). Matches were accepted automatically by default in
+   0.2.1, so only a deliberate decline did that; now they wait for A. A shorter wait for the arcade product is a server change: only with the
    owner's OK.
 6. **Pairing by version on the server.** The games now tell another version apart in a match (above); the server
    could keep such players from being paired at all, if the hello carried the netplay version, and turn away old
@@ -257,7 +257,7 @@ section.
   a second), and a viewer plays about 20 frames behind the players, so King of the Hill's rating can open just
   before the viewer sees the match end.
 - MATCH FOUND is answered in the launcher's window: with a game window in front it can't be declined until you go
-  back to the launcher. Accepting needs nothing, since matches are accepted automatically by default.
+  back to the launcher. A found match waits for the player (Settings, Accept matches automatically, off by default).
 - FBNeo's license is non-commercial: no selling, no asking for donations, changes published. That is why the core is
   a separate DLL; the app's own code is MIT.
 - The app is not code-signed, so Windows may warn before it first starts.

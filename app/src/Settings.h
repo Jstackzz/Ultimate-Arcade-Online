@@ -118,7 +118,7 @@ public:
     bool searchAgain() const { return s_.value("online/search_again", true).toBool(); }
     void setSearchAgain(bool v) { put("online/search_again", v); }
     // a Ranked or Kasual match found is accepted at once (declining it takes B held for a second)
-    bool autoAccept() const { return s_.value("online/auto_accept", true).toBool(); }
+    bool autoAccept() const { return s_.value("online/auto_accept", false).toBool(); }  // off: A or a click accepts MATCH FOUND
     void setAutoAccept(bool v) { put("online/auto_accept", v); }
     // a Ranked or Kasual search puts the player in that game's Training while it waits (SearchTraining.qml)
     bool trainWhileSearching() const { return s_.value("online/train_while_searching", true).toBool(); }
