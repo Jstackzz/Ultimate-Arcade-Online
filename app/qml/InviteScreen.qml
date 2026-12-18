@@ -65,6 +65,7 @@ Item {
         }
     }
     AccountChip {
+        game: root.game.id
         anchors.right: parent.right
         anchors.rightMargin: Theme.px(96)
         anchors.top: parent.top
@@ -116,7 +117,8 @@ Item {
                         current: root.row === index
                         onHovered: root.row = index
                         onClicked: { root.row = index; root.nav("accept") }
-                        label: modelData.name + (modelData.title ? "   ·   " + modelData.title : "")
+                        label: modelData.name
+                        badge: modelData.title
                         kind: "info"
                         value: modelData.invited ? "INVITED" : "INVITE"
                     }

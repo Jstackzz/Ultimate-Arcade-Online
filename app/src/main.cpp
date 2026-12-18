@@ -230,6 +230,10 @@ int main(int argc, char* argv[])
     GameSession session(&input);
     Library library(&settings);
     GameProcess::setSession(&session);
+    // tests: MKA_AUTOPLAY=attack|idle plays the online matches by itself, as --online-test's autoplay= does, so a
+    // --shot run can take a whole match and look at the screens after it
+    if (qEnvironmentVariableIsSet("MKA_AUTOPLAY"))
+        session.setAutoplay(qEnvironmentVariable("MKA_AUTOPLAY"));
     OnlineHub online;  // after the session: its matches' games close before it does
     Updater updater;   // asks GitHub for a newer release once, quietly; the menus offer it (UpdatePrompt.qml)
 

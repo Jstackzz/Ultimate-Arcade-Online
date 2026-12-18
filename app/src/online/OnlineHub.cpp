@@ -114,6 +114,8 @@ OnlineHub::OnlineHub(QObject* parent) : QObject(parent)
         }
     });
     connect(server_, &ServerClient::loggedOut, this, [this] {
+        myProfile_.clear();
+        emit profileChanged();
         tour_->reset();
         lobby_.clear();
         emit lobbyChanged();
@@ -168,6 +170,8 @@ OnlineHub::OnlineHub(QObject* parent) : QObject(parent)
         result_ = result.toVariantMap();
         emit matchChanged();
         emit matchOver();
+        if (!result.value(QStringLiteral("ranked")).toBool())
+            loadProfile();  // a Kasual match moved this player's record (a ranked set's moves with its end, below)
         if (test_.on) {
             const QString status = Str(result, "status");
             applog::write(QStringLiteral("test: match %1, %2, winner %3")
@@ -186,6 +190,8 @@ OnlineHub::OnlineHub(QObject* parent) : QObject(parent)
         seriesAt_ = Now();
         lastSeries_ = series.toVariantMap();
         emit matchChanged();
+        if (Str(series, "state") == QLatin1String("over"))
+            loadProfile();  // the set's Elo and title (the player's card)
         if (!test_.on)
             return;
         const QString state = Str(series, "state");
@@ -437,6 +443,7 @@ void OnlineHub::signOut()
     S()->setToken(QString());
     server_->logout();
     profile_.clear();
+    myProfile_.clear();
     emit profileChanged();
     emit changed();
 }
@@ -614,6 +621,8 @@ void OnlineHub::onMessage(const QJsonObject& msg)
         emit boardChanged();
     } else if (type == QLatin1String("profile")) {
         profile_ = msg.toVariantMap();
+        if (!account().isEmpty() && Str(msg, "name").compare(account(), Qt::CaseInsensitive) == 0)
+            myProfile_ = profile_;
         emit profileChanged();
     } else if (type == QLatin1String("players") || type == QLatin1String("players_chat")) {
         onPlayersMessage(msg);

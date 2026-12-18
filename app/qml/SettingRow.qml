@@ -11,6 +11,7 @@ Item {
     property int choice: 0         // choice: the shown one
     property int amount: 0         // slider
     property string value          // text, info
+    property var badge: ""         // a rank's title: its badge after the label
     property bool current: false
     property bool compact: false   // a shorter line
     // binding: the labels of its controller buttons and keys, whether this player has a keyboard, and while a press
@@ -40,7 +41,15 @@ Item {
         onMoved: root.hovered()
         onClicked: root.clicked()
     }
+    RankBadge {
+        anchors.left: labelText.right
+        anchors.leftMargin: Theme.px(24)
+        anchors.verticalCenter: parent.verticalCenter
+        title: root.badge
+        h: root.height - Theme.px(16)
+    }
     Text {
+        id: labelText
         anchors.left: parent.left
         anchors.leftMargin: Theme.px(26)
         anchors.verticalCenter: parent.verticalCenter

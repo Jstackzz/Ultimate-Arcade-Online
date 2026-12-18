@@ -57,6 +57,10 @@ class OnlineHub : public QObject {
     // the leaderboard asked for last, and a profile
     Q_PROPERTY(QVariantMap board READ board NOTIFY boardChanged)
     Q_PROPERTY(QVariantMap profile READ profile NOTIFY profileChanged)
+    // this player's own profile (the answer to loadProfile() with no name), kept apart as `profile` is also asked for
+    // others: {name, stats: {<game>: {kombat: {ranked: {elo, title, wins, losses, next}, casual: {wins, losses},
+    // respect: {points, ratings}}}}}. Asked again after each ranked set and each Kasual match.
+    Q_PROPERTY(QVariantMap myProfile READ myProfile NOTIFY profileChanged)
     // PLAYERS ONLINE: the room of one game ({game, count, players: [{name, status, title}], elsewhere: {game: n}}) and
     // its chat (the last 50 lines, {from, text, ts}); invites: who the lobby's host can invite, and the invite this
     // player has been sent ({} none: from, title, lobby (its code), name, game, mode, koth)
@@ -104,6 +108,7 @@ public:
     int rateSeconds() const;
     QVariantMap board() const { return board_; }
     QVariantMap profile() const { return profile_; }
+    QVariantMap myProfile() const { return myProfile_; }
     QString playersGame() const { return playersGame_; }
     QVariantMap players() const { return players_; }
     QVariantList playersChat() const { return playersChat_; }
@@ -260,6 +265,7 @@ private:
     QVariantMap me() const;   // this player's entry in the lobby's members
     QVariantMap board_;
     QVariantMap profile_;
+    QVariantMap myProfile_;
     // presence, PLAYERS ONLINE, invites
     QString presenceSent_;    // "game|playing" the server has
     QString presenceGame_, presencePlaying_;

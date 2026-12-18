@@ -33,6 +33,21 @@ Item {
         ? [{action: "accept", text: "Select"}, {action: "option", text: "Sign out"}, {action: "back", text: "Back"}]
         : [{action: "accept", text: "Select"}, {action: "back", text: "Back"}]
 
+    // the player's card for this game (the profile's stats, asked again after each set and Kasual match)
+    readonly property var kombat: ((online.myProfile.stats || ({}))[root.game.id] || ({})).kombat || ({})
+    readonly property var ranked: kombat.ranked || ({})
+    readonly property var casual: kombat.casual || ({})
+    readonly property var respect: kombat.respect || ({})
+    // what the next rank wants: "EXPERT AT 775 ELO", "FIGHTER AT 4 WINS" (the server's word, never worked out here)
+    readonly property string nextText: {
+        const n = ranked.next
+        if (!n || !n.title) return ""
+        const need = []
+        if (n.elo !== undefined && n.elo !== null) need.push(n.elo + " ELO")
+        if (n.wins !== undefined && n.wins !== null) need.push(n.wins + " WINS")
+        return String(n.title).toUpperCase() + " AT " + need.join(" AND ")
+    }
+
     StackView.onActivated: { online.connectServer(); refreshTournaments() }
     Component.onCompleted: { online.connectServer(); refreshTournaments() }
     function refreshTournaments() { if (signedIn && game.id) online.tournaments.refresh(game.id) }
@@ -85,10 +100,98 @@ Item {
     }
 
     AccountChip {
+        id: chip
+        game: root.game.id
         anchors.right: parent.right
         anchors.rightMargin: Theme.px(96)
         anchors.top: parent.top
         anchors.topMargin: Theme.px(96)
+    }
+
+    // the player's card: name, the badge with the Elo, RANKED and KASUAL wins and losses (and the Respect Points a
+    // King of the Hill lobby gave them, once rated)
+    Rectangle {
+        id: card
+        visible: root.signedIn && !!root.ranked.title
+        anchors.right: chip.left
+        anchors.rightMargin: Theme.px(28)
+        anchors.verticalCenter: chip.verticalCenter
+        width: cardRow.implicitWidth + Theme.px(52)
+        height: Theme.px(124)
+        radius: Theme.px(14)
+        color: "#e0110d0c"
+        border.color: Theme.line
+        border.width: Theme.px(2)
+        Row {
+            id: cardRow
+            anchors.centerIn: parent
+            spacing: Theme.px(26)
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.px(2)
+                RankBadge { anchors.horizontalCenter: parent.horizontalCenter; title: root.ranked.title; h: Theme.px(68) }
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: (root.ranked.elo !== undefined ? root.ranked.elo : "") + " ELO"
+                    color: Theme.goldLight
+                    font.family: Theme.font
+                    font.pixelSize: Theme.px(20)
+                    font.weight: Font.Bold
+                    font.letterSpacing: Theme.px(2)
+                }
+            }
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.px(6)
+                Text {
+                    text: online.account.toUpperCase()
+                    color: Theme.text
+                    font.family: Theme.font
+                    font.pixelSize: Theme.px(30)
+                    font.weight: Font.Black
+                    font.letterSpacing: Theme.px(3)
+                }
+                Row {
+                    spacing: Theme.px(34)
+                    Repeater {
+                        model: [
+                            {label: "RANKED", text: (root.ranked.wins || 0) + " – " + (root.ranked.losses || 0), show: true},
+                            {label: "KASUAL", text: (root.casual.wins || 0) + " – " + (root.casual.losses || 0), show: true},
+                            {label: "RESPECT", text: String(root.respect.points || 0), show: (root.respect.ratings || 0) > 0}
+                        ]
+                        Column {
+                            required property var modelData
+                            visible: modelData.show
+                            Text {
+                                text: modelData.label
+                                color: Theme.dim
+                                font.family: Theme.font
+                                font.pixelSize: Theme.px(15)
+                                font.weight: Font.Bold
+                                font.letterSpacing: Theme.px(2)
+                            }
+                            Text {
+                                text: modelData.text
+                                color: Theme.text
+                                font.family: Theme.font
+                                font.pixelSize: Theme.px(27)
+                                font.weight: Font.Bold
+                                font.letterSpacing: Theme.px(1)
+                            }
+                        }
+                    }
+                }
+                Text {
+                    visible: root.nextText !== ""
+                    text: "NEXT: " + root.nextText
+                    color: Theme.faint
+                    font.family: Theme.font
+                    font.pixelSize: Theme.px(16)
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: Theme.px(1.5)
+                }
+            }
+        }
     }
 
     Grid {

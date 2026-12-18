@@ -75,12 +75,26 @@ Item {
         if (o === "timeout") return "NO REMATCH IN TIME"
         return "THE SERIES IS OVER"
     }
+    // this player's Elo and rank before and after the set (series.elo[name], once a ranked set is over), and whether the
+    // rank changed: the badges and RANK UP or RANK DOWN show it (the rank is the server's word; the direction is the
+    // Elo's, as a set win only ever raises a title and a loss lowers it)
+    readonly property var myElo: seriesOver ? ((series.elo || ({}))[online.account] || null) : null
+    readonly property bool rankChanged: !!myElo && !!myElo.title_before && !!myElo.title_after &&
+                                        myElo.title_before !== myElo.title_after
+    readonly property bool rankUp: rankChanged && myElo.delta >= 0
+    // the rank change stays up for a while: the search after a set (Settings, Search again) is on at once, and its
+    // screen would otherwise hide it
+    property bool rankShown: false
+    onRankChangedChanged: {
+        rankShown = rankChanged
+        if (rankChanged) rankTimer.restart()
+    }
+    Timer { id: rankTimer; interval: 25000; onTriggered: root.rankShown = false }
     function eloText() {
         const e = (series.elo || {})[online.account]
         if (!e) return ""
         const d = e.delta > 0 ? "+" + e.delta : String(e.delta)
-        return "ELO " + e.before + " → " + e.after + "  (" + d + ")" +
-               (e.title_after && e.title_after !== e.title_before ? "   ·   NOW " + e.title_after.toUpperCase() : "")
+        return "ELO " + e.before + " → " + e.after + "  (" + d + ")"
     }
 
     Column {
@@ -105,6 +119,7 @@ Item {
         }
     }
     AccountChip {
+        game: root.game.id
         anchors.right: parent.right
         anchors.rightMargin: Theme.px(96)
         anchors.top: parent.top
@@ -182,6 +197,7 @@ Item {
                         if (root.series.them_ready) return (root.series.opponent || "THEY").toUpperCase() + " WANTS A REMATCH  ·  " + t + " S"
                         return "REMATCH?  ·  " + t + " S"
                     }
+                    if (root.searching && root.seriesOver && root.rankShown) return root.outcomeText() + "   ·   " + root.eloText()
                     if (root.searching && root.ranked) return "RANKED: YOU MEET PLAYERS NEAR YOUR ELO FIRST, THEN ANYONE"
                     if (root.seriesOver || (!root.busy && !root.searching)) return "SEARCH AGAIN, OR GO BACK TO THE ONLINE MENU"
                     return ""
@@ -192,14 +208,37 @@ Item {
                 font.weight: Font.DemiBold
                 font.letterSpacing: Theme.px(1)
             }
-            // a pulse while searching
+            // a pulse while searching; in a series the opponent's badge; after a set the rank, if it changed
             Item {
                 width: parent.width
-                height: Theme.px(70)
+                height: Theme.px(76)
+                RankBadge {
+                    anchors.centerIn: parent
+                    visible: root.seriesOn && !root.searching && !root.busy && !!root.series.opponent_title &&
+                             !(root.rankChanged && root.rankShown)
+                    title: root.series.opponent_title
+                    h: Theme.px(60)
+                }
+                Row {
+                    anchors.centerIn: parent
+                    visible: root.rankChanged && root.rankShown
+                    spacing: Theme.px(30)
+                    RankBadge { anchors.verticalCenter: parent.verticalCenter; title: root.myElo ? root.myElo.title_before : ""; h: Theme.px(60) }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.rankUp ? "RANK UP  ▶" : "RANK DOWN  ▶"
+                        color: root.rankUp ? Theme.good : Theme.bad
+                        font.family: Theme.font
+                        font.pixelSize: Theme.px(36)
+                        font.weight: Font.Black
+                        font.letterSpacing: Theme.px(4)
+                    }
+                    RankBadge { anchors.verticalCenter: parent.verticalCenter; title: root.myElo ? root.myElo.title_after : ""; h: Theme.px(60) }
+                }
                 Row {
                     anchors.centerIn: parent
                     spacing: Theme.px(18)
-                    visible: root.searching || root.busy
+                    visible: (root.searching || root.busy) && !(root.rankChanged && root.rankShown)
                     Repeater {
                         model: 5
                         Rectangle {

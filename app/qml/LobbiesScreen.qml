@@ -99,6 +99,7 @@ Item {
         }
     }
     AccountChip {
+        game: root.game.id
         anchors.right: parent.right
         anchors.rightMargin: Theme.px(96)
         anchors.top: parent.top

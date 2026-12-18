@@ -210,28 +210,24 @@ Item {
                             color: me ? "#2a1714" : "#1a1412"
                             border.color: me ? Theme.goldDeep : Theme.line
                             border.width: Theme.px(1)
-                            Column {
+                            RankBadge {
+                                id: playerBadge
                                 anchors.left: parent.left
-                                anchors.leftMargin: Theme.px(20)
+                                anchors.leftMargin: Theme.px(14)
                                 anchors.verticalCenter: parent.verticalCenter
-                                spacing: Theme.px(1)
-                                Text {
-                                    text: modelData.name.toUpperCase() + (parent.parent.me ? "   (YOU)" : "")
-                                    color: Theme.text
-                                    font.family: Theme.font
-                                    font.pixelSize: Theme.px(26)
-                                    font.weight: Font.Bold
-                                    font.letterSpacing: Theme.px(2)
-                                }
-                                Text {
-                                    visible: text !== ""
-                                    text: (modelData.title || "").toUpperCase()
-                                    color: Theme.dim
-                                    font.family: Theme.font
-                                    font.pixelSize: Theme.px(16)
-                                    font.weight: Font.DemiBold
-                                    font.letterSpacing: Theme.px(1)
-                                }
+                                title: modelData.title
+                                h: root.rowHeight - Theme.px(14)
+                            }
+                            Text {
+                                anchors.left: playerBadge.right
+                                anchors.leftMargin: Theme.px(playerBadge.visible ? 18 : 20)
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: modelData.name.toUpperCase() + (parent.me ? "   (YOU)" : "")
+                                color: Theme.text
+                                font.family: Theme.font
+                                font.pixelSize: Theme.px(26)
+                                font.weight: Font.Bold
+                                font.letterSpacing: Theme.px(2)
                             }
                             Text {
                                 anchors.right: parent.right

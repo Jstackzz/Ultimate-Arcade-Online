@@ -1,8 +1,8 @@
 import QtQuick
 import QtQuick.Controls
 
-// The ranked leaderboard of one game: rank, player, title, Elo and sets won and lost; your own row stands out, and
-// shows at the bottom when you are further down.
+// The ranked leaderboard of one game: rank, player, rank badge, Elo and sets won and lost; your own row stands out,
+// and shows at the bottom when you are further down.
 Item {
     id: root
     property var app
@@ -45,10 +45,24 @@ Item {
         }
     }
     AccountChip {
+        game: root.game.id
         anchors.right: parent.right
         anchors.rightMargin: Theme.px(96)
         anchors.top: parent.top
         anchors.topMargin: Theme.px(96)
+    }
+
+    component Cell: Text {
+        property bool head: false
+        required property int cellWidth
+        width: Theme.px(cellWidth)
+        elide: Text.ElideRight
+        anchors.verticalCenter: parent.verticalCenter
+        color: head ? Theme.dim : Theme.text
+        font.family: Theme.font
+        font.pixelSize: head ? Theme.px(18) : Theme.px(23)
+        font.weight: head ? Font.Bold : Font.DemiBold
+        font.letterSpacing: Theme.px(2)
     }
 
     component BoardRow: Rectangle {
@@ -65,26 +79,29 @@ Item {
             anchors.left: parent.left
             anchors.leftMargin: Theme.px(24)
             anchors.verticalCenter: parent.verticalCenter
-            Repeater {
-                model: [
-                    {w: 110, t: header ? "RANK" : "#" + entry.rank},
-                    {w: 420, t: header ? "PLAYER" : String(entry.name || online.account).toUpperCase()},
-                    {w: 280, t: header ? "TITLE" : String(entry.title || "").toUpperCase()},
-                    {w: 180, t: header ? "ELO" : String(entry.elo)},
-                    {w: 200, t: header ? "SETS W–L" : entry.wins + " – " + entry.losses}
-                ]
+            Cell { head: header; cellWidth: 110; text: header ? "RANK" : "#" + entry.rank }
+            Cell { head: header; cellWidth: 420; text: header ? "PLAYER" : String(entry.name || online.account).toUpperCase() }
+            Item {  // the rank badge (its name where there is no picture)
+                width: Theme.px(280)
+                height: parent.height
                 Text {
-                    required property var modelData
-                    width: Theme.px(modelData.w)
-                    text: modelData.t
-                    elide: Text.ElideRight
-                    color: header ? Theme.dim : Theme.text
+                    visible: header
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "TITLE"
+                    color: Theme.dim
                     font.family: Theme.font
-                    font.pixelSize: header ? Theme.px(18) : Theme.px(23)
-                    font.weight: header ? Font.Bold : Font.DemiBold
+                    font.pixelSize: Theme.px(18)
+                    font.weight: Font.Bold
                     font.letterSpacing: Theme.px(2)
                 }
+                RankBadge {
+                    anchors.verticalCenter: parent.verticalCenter
+                    title: header ? "" : entry.title
+                    h: Theme.px(44)
+                }
             }
+            Cell { head: header; cellWidth: 180; text: header ? "ELO" : String(entry.elo) }
+            Cell { head: header; cellWidth: 200; text: header ? "SETS W–L" : entry.wins + " – " + entry.losses }
         }
     }
 

@@ -99,6 +99,16 @@ qt_add_qml_module(MKArcade
         qml/SearchTraining.qml
         qml/SearchOverlay.qml)
 
+# the rank badges (Project 3DO's, 384x160, the 19 plain ones) and their QML, compiled into the executable
+qt_target_qml_sources(MKArcade
+    QML_FILES
+        qml/RankBadge.qml
+    RESOURCES
+        ranks/beginner.png ranks/learner.png ranks/fighter.png ranks/expert.png ranks/warrior.png
+        ranks/gladiator.png ranks/master.png ranks/commander.png ranks/grandmaster.png ranks/warlord.png
+        ranks/chosen-one.png ranks/demi-god.png ranks/god.png ranks/elder-god.png ranks/titan.png
+        ranks/eldest-god.png ranks/mk-king.png ranks/mk-emperor.png ranks/mk-god.png)
+
 target_link_libraries(MKArcade PRIVATE
     Qt6::Quick Qt6::QuickControls2 Qt6::Gui Qt6::Network
     SDL3::SDL3-static GekkoNet winmm)
