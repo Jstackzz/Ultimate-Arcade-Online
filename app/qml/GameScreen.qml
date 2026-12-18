@@ -62,10 +62,10 @@ Item {
     onMenuItemsChanged: menuIndex = Math.max(0, Math.min(menuIndex, menuItems.length - 1))
     readonly property var prompts: []
 
-    // the controllers and keys are the game's while its window is the one in front, its menu is closed and no end
-    // screen shows; otherwise the launcher has them (online, the game runs on with no input from this PC)
+    // the controllers and keys play the game while its window is the one in front (online: always, the launcher
+    // leaves them alone then), its menu is closed and no end screen shows; otherwise they steer its menus
     // (a watched match takes nothing from them: its buttons are this screen's, for its pause menu and the rating)
-    function syncInput() { input.gameMode = windowActive && !menuOpen && endReason === "" && !watching && !matchUp }
+    function syncInput() { input.gameMode = (windowActive || net) && !menuOpen && endReason === "" && !watching && !matchUp }
     onMenuOpenChanged: { if (!net) emu.setPaused(menuOpen || matchUp); syncInput() }
     onMatchUpChanged: { if (!net) emu.setPaused(menuOpen || matchUp); syncInput() }
     onWindowActiveChanged: syncInput()

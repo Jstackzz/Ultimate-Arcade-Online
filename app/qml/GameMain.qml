@@ -1,28 +1,47 @@
 import QtQuick
 import QtQuick.Window
 
-// The game's own top-level window, apart from the launcher's: its own taskbar entry, so Alt+Tab goes between the two.
-// It hosts GameScreen (the picture, the pause menu, the online banners) from the moment a game starts until it ends.
-// Its display follows the games' setting (full screen or a window, F11 or Alt+Enter switches it); as a window it keeps its own
-// place, apart from the launcher's. Main.qml opens and closes it (open, leave).
+// The game's window: the whole of UltimateArcadeGame.exe's screen, a program apart from the launcher (its own taskbar
+// entry, so a stream can capture it alone). It hosts GameScreen (the picture, the pause menu, the online banners) from
+// the moment a game starts until it ends; then it goes and the launcher comes back. Its display follows the games'
+// setting (full screen or a window, F11 or Alt+Enter switches it); as a window it keeps its own place. The launcher
+// tells it what to play (GameLink: open, switchTo, bringForward, close_); it tells the launcher how it stands (report).
+// The controllers are its own while it is the window the player is in, and in an online match always (the launcher
+// leaves them alone then: InputHub's controllersOn on both sides).
 Window {
     id: gw
     objectName: "gameWindow"
-    property var app           // the launcher's window
     property string set
     property string mode: "arcade"
     property bool testActive: false   // --latency-test: plays on as the active window does, focus or not
+    property bool exiting: false      // the process is ending: its X closes it
     readonly property var screenItem: loader.item   // the GameScreen, while a game is on
+    readonly property bool netGame: mode === "link" || mode === "net"  // (not "online": that name is the online state)
     readonly property string gameTitle: {
         const g = library.games.find(g => g.set === set)
         return g ? g.title : "Mortal Kombat"
     }
 
-    transientParent: null      // its own taskbar entry
     minimumWidth: 640
     minimumHeight: 480
     color: "black"
     title: gameTitle + " - Ultimate Arcade Online"
+
+    // the screens are drawn at this window's own scale
+    Binding { target: Theme; property: "s"; value: Math.min(gw.width / 1920, gw.height / 1080) }
+
+    // the controllers: this window's while it is the one the player is in, and all through an online match
+    Binding {
+        target: input
+        property: "controllersOn"
+        value: gw.visible && (gw.active || gw.testActive || gw.netGame)
+    }
+
+    // how it stands, for the launcher (its banner, its controllers, Presence)
+    function report() { gameLink.windowState(visible, set, mode, active || testActive) }
+    onVisibleChanged: report()
+    onSetChanged: report()
+    onModeChanged: report()
 
     readonly property bool fullScreen: appSettings.gamesFullscreen
     onFullScreenChanged: if (visible) showDisplay()
@@ -36,16 +55,15 @@ Window {
     }
     function toggleFullScreen() { appSettings.gamesFullscreen = !appSettings.gamesFullscreen }
 
-    // opens for a game that has been started (emu.play was called); on the launcher's screen
+    // a game was started (emu.play or playNet was called); its screen was set by GameLink (the launcher's)
     function open(forSet, forMode) {
         loader.active = false
         set = forSet
         mode = forMode
-        const r = appSettings.gameWindowPlace(minimumWidth, minimumHeight, app)
+        const r = appSettings.gameWindowPlace(minimumWidth, minimumHeight, gw)
         // a plain window again before its place is set: hidden full screen last time, Qt would still have it full
         // screen, and it came back at this place without a frame, full screen to Qt, which F11 could not undo
         appSettings.plainWindowState(gw)
-        screen = app.screen
         x = r.x
         y = r.y
         width = r.width
@@ -74,11 +92,34 @@ Window {
     function close_() {
         if (!visible) return
         keepPlace()
+        input.gameMode = false
+        gameLink.allowLauncher()   // the launcher may take the foreground now
         visibility = Window.Hidden
         loader.active = false
     }
-    function nav(a) { if (screenItem) screenItem.nav(a) }
-    function pauseRequested() { if (screenItem) screenItem.pauseRequested() }
+    // GameScreen's way out (QUIT TO MENU, LEAVE MATCH, the end screen)
+    function leaveGame() {
+        emu.stop()
+        close_()
+    }
+
+    // an online match the server set up: its game comes up wherever the player is, and goes once it is over
+    Connections {
+        target: emu
+        function onLinkStarted(set) {
+            if (gw.visible && gw.mode !== "link") gw.switchTo(set, "link")  // it took the emulator: the window too
+            else if (!gw.visible) gw.open(set, "link")
+        }
+        function onLinkParked() {
+            if (gw.visible && gw.mode === "link") gw.close_()
+        }
+    }
+    // the controllers and keys steer the game's own menus
+    Connections {
+        target: input
+        function onNav(a) { if (gw.screenItem) gw.screenItem.nav(a) }
+        function onPauseRequested() { if (gw.screenItem) gw.screenItem.pauseRequested() }
+    }
 
     // the window as a plain window, kept for the next game once it stands still
     function keepPlace() { if (visibility === Window.Windowed) appSettings.keepGameWindow(Qt.rect(x, y, width, height)) }
@@ -90,7 +131,7 @@ Window {
 
     // the X or Alt+F4: a local game quits to the menu; an online match opens its pause menu, whose LEAVE MATCH decides
     onClosing: (close) => {
-        if (!visible || app.exiting) return   // the app is quitting (or this window is already away)
+        if (!visible || exiting) return
         close.accepted = false
         if (screenItem) screenItem.closeRequested()
         else close_()
@@ -110,6 +151,8 @@ Window {
     function settle() { lostWhileSettling = false; settleTimer.restart() }
     onVisibilityChanged: settle()
     onActiveChanged: {
+        report()
+        if (!active) input.clearKeys()  // keys held as the focus went: their releases will not come here
         if (active || !visible || !screenItem || testActive) return
         if (settleTimer.running) lostWhileSettling = true
         else screenItem.focusLost()
@@ -138,27 +181,16 @@ Window {
                          ? Qt.ArrowCursor : Qt.BlankCursor
         }
 
-        // GameScreen is drawn with the launcher's scale (Theme.s); this one's own window may be another size, so it
-        // is laid out at the launcher's scale and scaled to this window's
-        Item {
-            id: scaler
-            readonly property real own: Math.min(gw.width / 1920, gw.height / 1080)
-            readonly property real f: Theme.s > 0 && own > 0 ? own / Theme.s : 1
-            width: gw.width / f
-            height: gw.height / f
-            scale: f
-            transformOrigin: Item.TopLeft
-            Loader {
-                id: loader
-                anchors.fill: parent
-                active: false
-                sourceComponent: GameScreen {
-                    app: gw.app
-                    set: gw.set
-                    mode: gw.mode
-                    windowActive: gw.active || gw.testActive
-                    unit: scaler.f
-                }
+        Loader {
+            id: loader
+            anchors.fill: parent
+            active: false
+            sourceComponent: GameScreen {
+                app: gw
+                set: gw.set
+                mode: gw.mode
+                windowActive: gw.active || gw.testActive
+                unit: 1
             }
         }
     }

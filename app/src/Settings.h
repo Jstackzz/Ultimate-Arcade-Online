@@ -2,11 +2,14 @@
 // The player's settings (an INI file in %APPDATA%\Ultimate Arcade Online) and the folders the app keeps its data in.
 #include "Controls.h"
 
+#include <QHash>
 #include <QObject>
 #include <QRect>
 #include <QSettings>
 #include <QSize>
 #include <QString>
+
+#include <functional>
 
 class QWindow;
 
@@ -146,12 +149,26 @@ public:
     QString artDir() const { return dataDir_ + "/art"; }
     QString coreDll() const;
 
+    // The game's own process (UltimateArcadeGame.exe) never writes settings.ini: the launcher owns the file. Called
+    // before its Settings is made, it reads a copy (game-settings.ini beside it); what the game changes (the
+    // full-screen switch, its window's place, Training's options) goes into the copy and to writer, the launcher,
+    // which writes the real file. reload(): the launcher changed the file, the copy is taken again (the game's own
+    // changes still on their way stay)
+    static void readCopy();
+    void setWriter(std::function<void(const QString& key, const QVariant& value)> writer) { writer_ = std::move(writer); }
+    void reload();
+    // the launcher: a change from the game's process, written as the player's own
+    void writeFromGame(const QString& key, const QVariant& value);
+
 signals:
     void changed();
 
 private:
     QRect placeFrom(const QString& key, int minWidth, int minHeight, const QWindow* beside) const;
     void put(const QString& key, const QVariant& v);
+    void forward(const QString& key, const QVariant& v);
+    std::function<void(const QString&, const QVariant&)> writer_;
+    QHash<QString, QVariant> pending_;  // the game's: changes the launcher has not written yet
     QString dataDir_;
     QString romOverride_;
     bool windowedOverride_ = false;

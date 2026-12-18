@@ -1,5 +1,7 @@
 // Ultimate Arcade Online (MK Arcade Online up to 0.1.2): the arcade Mortal Kombat games (MK1, MK2, MK3, UMK3) from the
-// player's own ROM sets, in one controller-driven app: the menus, the games and rollback netplay in the same window.
+// player's own ROM sets, controller-driven. Two programs: this one, the launcher (the menus, the online client, the
+// screens' previews), and UltimateArcadeGame.exe (game/main.cpp), which it starts to play each game in a window and
+// process of its own (GameHost.h), so a stream can capture the game alone.
 //
 //   UltimateArcade.exe                 the app
 //   UltimateArcade.exe --net-test set=umk3 side=1 port=7101 peer=127.0.0.1:7102 delay=2 frames=3000 log=a.txt
@@ -46,21 +48,23 @@
 //                                      InputHub under a script, with virtual controllers and no window: what every
 //                                      button, trigger and key gives the games and the menus is printed, and the
 //                                      remapping is exercised (InputTest.cpp lists the steps)
+#include "GameHost.h"
 #include "GameSession.h"
 #include "GameView.h"
 #include "InputHub.h"
 #include "InputTest.h"
-#include "LatencyProbe.h"
 #include "Library.h"
 #include "Settings.h"
-#include "Updater.h"
+#include "TestModes.h"
+#include "TestPad.h"
 #include "Training.h"
+#include "Updater.h"
 #include "online/AppPaths.h"
-#include "online/GameProcess.h"
 #include "online/OnlineHub.h"
 
 #include <QFileInfo>
 #include <QFont>
+#include <QJsonObject>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMap>
@@ -82,58 +86,6 @@
 
 #include <windows.h>
 
-static int NetTest(QGuiApplication& app, const QStringList& args)
-{
-    QMap<QString, QString> kv;
-    for (const QString& a : args)
-        if (a.contains('='))
-            kv[a.section('=', 0, 0)] = a.section('=', 1);
-    Settings settings;
-    if (kv.contains("roms"))
-        settings.overrideRomDir(kv.value("roms"));
-    GameSession session(nullptr);
-    QObject::connect(&session, &GameSession::ended, &app, [&](const QString& why) {
-        fprintf(stdout, "%s\n", qPrintable(why));
-        fflush(stdout);
-        app.exit(why == QLatin1String("test finished") ? 0 : 1);
-    });
-    session.playNetTest(kv.value("set", "umk3"), kv.value("side", "1").toInt(), kv.value("port", "7101").toInt(),
-                        kv.value("peer", "127.0.0.1:7102"), kv.value("delay", "2").toInt(),
-                        kv.value("frames", "3000").toInt(), kv.value("log"), kv.value("join") == QLatin1String("1"),
-                        kv.value("seed"), kv.value("shots"));
-    const int rc = app.exec();
-    session.stop();
-    return rc;
-}
-
-static int TrainingTest(QGuiApplication& app, const QStringList& args)
-{
-    QMap<QString, QString> kv;
-    for (const QString& a : args)
-        if (a.contains('='))
-            kv[a.section('=', 0, 0)] = a.section('=', 1);
-    Settings settings;
-    if (kv.contains("roms"))
-        settings.overrideRomDir(kv.value("roms"));
-    Training training(&settings);
-    Training::Test test;
-    test.on = true;
-    test.frames = kv.value("frames", "6000").toInt();
-    test.log = kv.value("log");
-    test.shots = kv.value("shots");
-    training.setTest(test);
-    GameSession session(nullptr);
-    QObject::connect(&session, &GameSession::ended, &app, [&](const QString& why) {
-        fprintf(stdout, "%s\n", qPrintable(why));
-        fflush(stdout);
-        app.exit(why == QLatin1String("test finished") ? 0 : 1);
-    });
-    session.play(kv.value("set", "umk3"), QStringLiteral("training"));
-    const int rc = app.exec();
-    session.stop();
-    return rc;
-}
-
 static int OnlineTest(QGuiApplication& app, const QStringList& args)
 {
     QMap<QString, QString> kv;
@@ -152,25 +104,34 @@ static int OnlineTest(QGuiApplication& app, const QStringList& args)
         fprintf(stdout, "%s\n", qPrintable(line));
         fflush(stdout);
     };
-    GameSession session(nullptr);
-    session.setAutoplay(kv.value("autoplay", "idle"));
-    session.setHashLog(kv.value("hashlog"));
-    GameProcess::setSession(&session);
+    // the games play in the game's own process, without a window there (--headless), by script
+    GameHost host(&settings);
+    QStringList gameArgs{QStringLiteral("--headless"), QStringLiteral("autoplay=") + kv.value("autoplay", "idle")};
+    if (kv.contains("hashlog"))
+        gameArgs << QStringLiteral("hashlog=") + kv.value("hashlog");
+    if (kv.contains("roms"))
+        gameArgs << QStringLiteral("--roms") << kv.value("roms");
+    host.setGameArgs(gameArgs);
     int rc = 2;
     {
         OnlineHub hub;
+        host.setOnline(&hub);
         // leave_after=N: N seconds into a match its player leaves it (the pause menu's LEAVE MATCH), as Online
         // Practice ends
         const int leaveAfter = kv.value("leave_after", "0").toInt();
-        QObject::connect(&session, &GameSession::linkStatus, &hub, [&](const QString& line, quint64) {
+        QObject::connect(&host, &GameHost::message, &hub, [&](const QJsonObject& m) {
+            if (m.value(QStringLiteral("t")).toString() != QLatin1String("status"))
+                return;
+            const QString line = m.value(QStringLiteral("line")).toString();
             out(QStringLiteral("game: ") + line);
             if (leaveAfter > 0 && line.startsWith(QLatin1String("in_match")))
                 QTimer::singleShot(leaveAfter * 1000, &hub, [&] {
                     out(QStringLiteral("test: leaving the match"));
                     hub.standDown();
-                    session.stop();
+                    host.stopGame();
                 });
         });
+        QObject::connect(&host, &GameHost::crashed, &app, [&](const QString& why) { out(QStringLiteral("game: ") + why); });
         QObject::connect(&hub, &OnlineHub::notice, &app, [&](const QString& t) { out(QStringLiteral("notice: ") + t); });
         QObject::connect(&hub, &OnlineHub::matchChanged, &app, [&] {
             static QString last;
@@ -201,7 +162,7 @@ static int OnlineTest(QGuiApplication& app, const QStringList& args)
                     kv.value("codefile"));
         rc = app.exec();
     }
-    session.stop();
+    host.shutdown();
     return rc;
 }
 
@@ -227,31 +188,40 @@ int main(int argc, char* argv[])
     font.setPixelSize(18);
     app.setFont(font);
 
-    // development: --latency-test set=umk3 [presses=10] [out=<csv>] [fullscreen=1]: Arcade on that game, its window
-    // 1600x900 (or full screen) and kept on top, a virtual controller pressed by a script, and how long each press
-    // took to reach the screen printed (LatencyProbe.h); then the app quits. The PC's own controllers are left out
-    std::unique_ptr<LatencyProbe> probe;
+    // development: --latency-test set=umk3 [presses=10] [out=<csv>] [fullscreen=1]: Arcade on that game from the
+    // launcher, as a player starts it; the game's process (UltimateArcadeGame.exe) runs the probe on its window,
+    // 1600x900 (or full screen) and kept on top, with a virtual controller pressed by a script, and prints how long
+    // each press took to reach the screen (LatencyProbe.h); then the app quits. The PC's own controllers are left out
     QMap<QString, QString> probeArgs;
-    if (args.contains(QStringLiteral("--latency-test"))) {
+    const bool probe = args.contains(QStringLiteral("--latency-test"));
+    if (probe)
         for (const QString& a : args)
             if (a.contains('='))
                 probeArgs[a.section('=', 0, 0)] = a.section('=', 1);
-        LatencyProbe::Options o;
-        o.set = probeArgs.value("set", "umk3");
-        o.out = probeArgs.value("out");
-        o.presses = probeArgs.value("presses", "10").toInt();
-        probe.reset(LatencyProbe::create(o));
-    }
     const bool probeFull = probe && probeArgs.value("fullscreen") == QLatin1String("1");
+    // development: --vpad, a virtual controller in each program in place of the PC's (TestPad.h), pressed by --shot's
+    // vpad: steps
+    const bool vpad = args.contains(QStringLiteral("--vpad"));
+    if (vpad || probe)
+        TestPad::disableRealPads();
 
     Settings settings;
     InputHub input;
+    TestPad pad;
+    if (vpad)
+        pad.attach();
     Training training(&settings);
-    GameSession session(&input);
+    GameSession session(&input);  // the launcher's own: its screens' previews (attract mode) only
     Library library(&settings);
-    GameProcess::setSession(&session);
-    OnlineHub online;  // after the session: its matches' games close before it does
+    GameHost gameHost(&settings);  // the game's process (GameHost.h); it outlives the hub, whose matches use it
+    OnlineHub online;
+    gameHost.setOnline(&online);
     Updater updater;   // asks GitHub for a newer release once, quietly; the menus offer it (UpdatePrompt.qml)
+    // a change of controls (Settings, CONTROLS) goes to the game's process as the other settings do
+    QObject::connect(&input, &InputHub::bindingsChanged, &gameHost, [&gameHost] {
+        if (gameHost.running())
+            gameHost.send({{QStringLiteral("t"), QStringLiteral("settings")}});
+    });
 
     qmlRegisterType<GameView>("MKArcade.Native", 1, 0, "GameView");
     qmlRegisterUncreatableType<GameSession>("MKArcade.Native", 1, 0, "GameSession", "use the session object");
@@ -262,24 +232,38 @@ int main(int argc, char* argv[])
     // are left as they are; with --real-window the windows are as a player has them instead (the display settings,
     // so games full screen; their places from last time, kept for the next; --size only when given), to check the
     // display. Each picture prints the window's state: windowed, maximized or full screen, its place and size, its
-    // screen's, and whether it is the active window. While a game is open its window is saved too, as <picture>-game.png
+    // screen's, and whether it is the active window. While a game is open its window is saved too, as
+    // <picture>-game.png, by the game's process (the steps for the game's window go there: GameLink::runStep)
     const int shotAt = args.indexOf(QStringLiteral("--shot"));
     const bool realWindow = args.contains(QStringLiteral("--real-window"));
     auto arg = [&](const char* name, const QString& fallback) {
         const int i = args.indexOf(QLatin1String(name));
         return i >= 0 && i + 1 < args.size() ? args.at(i + 1) : fallback;
     };
+    QStringList gameArgs;
     if ((shotAt >= 0 && !realWindow) || (probe && !probeFull)) {
         settings.overrideFullscreen(false);
-        const QStringList size = arg("--size", QStringLiteral("1600x900")).split('x');
-        if (size.size() == 2)
-            settings.overrideGameSize(QSize(size[0].toInt(), size[1].toInt()));
+        const QString size = arg("--size", QStringLiteral("1600x900"));
+        const QStringList wh = size.split('x');
+        if (wh.size() == 2)
+            settings.overrideGameSize(QSize(wh[0].toInt(), wh[1].toInt()));
+        gameArgs << QStringLiteral("--windowed") << size;
     }
+    if (vpad)
+        gameArgs << QStringLiteral("--vpad");
+    if (probe) {
+        gameArgs << QStringLiteral("--latency-test");
+        for (const char* key : {"set", "presses", "out"})
+            if (probeArgs.contains(key))
+                gameArgs << QString::fromLatin1(key) + '=' + probeArgs.value(key);
+    }
+    gameHost.setGameArgs(gameArgs);
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("appSettings", &settings);
     engine.rootContext()->setContextProperty("input", &input);
     engine.rootContext()->setContextProperty("emu", &session);
+    engine.rootContext()->setContextProperty("gameHost", &gameHost);
     engine.rootContext()->setContextProperty("training", &training);
     engine.rootContext()->setContextProperty("library", &library);
     engine.rootContext()->setContextProperty("online", &online);
@@ -288,18 +272,25 @@ int main(int argc, char* argv[])
                      [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     engine.loadFromModule("MKArcade", "Main");
 
+    // tests: what the game's process prints comes out with the launcher's lines (its output is the launcher's)
     if (probe && !engine.rootObjects().isEmpty()) {
         auto* win = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
         if (!probeFull)
             win->resize(1600, 900);
         settings.setVolume(0);
-        probe->attachPad();
-        probe->finished = [win](int) { QMetaObject::invokeMethod(win, "quitApp"); };
+        QObject::connect(&gameHost, &GameHost::message, win, [win](const QJsonObject& m) {
+            if (m.value(QStringLiteral("t")).toString() == QLatin1String("testDone"))
+                QTimer::singleShot(300, win, [win] { QMetaObject::invokeMethod(win, "quitApp"); });
+        });
+        QObject::connect(&gameHost, &GameHost::crashed, win, [win](const QString& why) {
+            fprintf(stdout, "latency: %s\n", qPrintable(why));
+            QMetaObject::invokeMethod(win, "quitApp");
+        });
         const QString set = probeArgs.value("set", "umk3");
         // the launcher in front and active, as a player has it when they choose a mode: a test started from the
         // background may not take the foreground, so it joins the foreground window's input for a moment (the window
         // that was in front gets it back at the end). Started from the launcher in front, the game's window comes up
-        // in front too (a window that opened behind others had the threaded render loop stall)
+        // in front too
         static HWND before = nullptr;
         QTimer::singleShot(800, win, [win] {
             const HWND hwnd = reinterpret_cast<HWND>(win->winId());
@@ -313,40 +304,13 @@ int main(int argc, char* argv[])
             if (fgThread && fgThread != me)
                 AttachThreadInput(me, fgThread, FALSE);
         });
+        QObject::connect(&app, &QCoreApplication::aboutToQuit, [] {
+            if (before && IsWindow(before))
+                SetForegroundWindow(before);
+        });
         QTimer::singleShot(1500, win, [win, set] {
             QMetaObject::invokeMethod(win, "startGame", Q_ARG(QVariant, QVariant(set)),
                                       Q_ARG(QVariant, QVariant(QStringLiteral("arcade"))));
-        });
-        QTimer::singleShot(2000, win, [win, &probe] {
-            QQuickWindow* g = nullptr;
-            for (QWindow* w : QGuiApplication::allWindows())
-                if (w != win && w->objectName() == QLatin1String("gameWindow") && w->isVisible())
-                    g = qobject_cast<QQuickWindow*>(w);
-            if (!g) {
-                fprintf(stdout, "latency: no game window\n");
-                QMetaObject::invokeMethod(win, "quitApp");
-                return;
-            }
-            const HWND hwnd = reinterpret_cast<HWND>(g->winId());
-            g->setProperty("testActive", true);  // plays on without the focus (a person may click elsewhere)
-            // and stays on top of a person's own windows, for the desktop to show it (Win32: Qt's flag remakes it)
-            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-            probe->finished = [win, hwnd](int) {
-                SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                if (before && IsWindow(before))
-                    SetForegroundWindow(before);
-                QMetaObject::invokeMethod(win, "quitApp");
-            };
-            QTimer::singleShot(1500, win, [win, g, &probe] {
-                auto* view = g->findChild<QQuickItem*>(QStringLiteral("gameView"));
-                if (!view) {
-                    fprintf(stdout, "latency: no game view\n");
-                    QMetaObject::invokeMethod(win, "quitApp");
-                    return;
-                }
-                probe->watch(g, view);
-                probe->start();
-            });
         });
     }
     if (shotAt >= 0 && !engine.rootObjects().isEmpty()) {
@@ -355,13 +319,14 @@ int main(int argc, char* argv[])
         if (win && size.size() == 2)
             win->resize(size[0].toInt(), size[1].toInt());
         const QString out = arg("--shot", "shot.png");
-        // the game's own window (GameWindow.qml), when there is one on screen
-        auto gameWindow = [win]() -> QQuickWindow* {
-            for (QWindow* w : QGuiApplication::allWindows())
-                if (w != win && w->objectName() == QLatin1String("gameWindow") && w->isVisible())
-                    return qobject_cast<QQuickWindow*>(w);
-            return nullptr;
+        GameHost* host = &gameHost;
+        // a step for the game's window, run there (GameLink::runStep)
+        auto toGame = [host](const QString& step) {
+            host->send({{QStringLiteral("t"), QStringLiteral("test")}, {QStringLiteral("step"), step}});
         };
+        // the window the player is in: the game's while it is open and active (as the keyboard and a controller
+        // would go there), else the launcher's
+        auto inGame = [host] { return host->open() && host->active(); };
         auto describe = [](QQuickWindow* w, const QString& what) {
             static const char* const kinds[] = {"hidden", "automatic", "windowed", "minimized", "maximized",
                                                 "full screen"};
@@ -373,20 +338,17 @@ int main(int argc, char* argv[])
                     w->isActive() ? ", ACTIVE" : "");
             fflush(stdout);
         };
-        // a picture of the launcher, and of the game's window while there is one, with each one's state
-        auto state = [win, gameWindow, describe](const QString& picture) {
-            describe(win, picture);
-            if (QQuickWindow* g = gameWindow()) {
-                const QFileInfo fi(picture);
-                const QString name = fi.completeBaseName() + QStringLiteral("-game.") + fi.suffix();
-                describe(g, name);
-            }
-        };
-        auto save = [win, gameWindow](const QString& file) {
+        // a picture of the launcher, and of the game's window while there is one (the game's process saves it and
+        // prints its state)
+        auto save = [win, host, describe](const QString& file, bool frame) {
             win->grabWindow().save(file);
-            if (QQuickWindow* g = gameWindow()) {
+            describe(win, QFileInfo(file).fileName());
+            if (host->running()) {
                 const QFileInfo fi(file);
-                g->grabWindow().save(fi.path() + '/' + fi.completeBaseName() + QStringLiteral("-game.") + fi.suffix());
+                host->send({{QStringLiteral("t"), QStringLiteral("shot")},
+                            {QStringLiteral("file"), fi.path() + '/' + fi.completeBaseName() + QStringLiteral("-game.") +
+                                                         fi.suffix()},
+                            {QStringLiteral("frame"), frame}});
             }
         };
         // steps: menu buttons (accept, down...), "wait:<ms>", keys a player presses in a game ("key:enter", "key:u":
@@ -398,7 +360,8 @@ int main(int argc, char* argv[])
         // mouse, in the window's own pixels, as real QMouseEvents and QWheelEvents sent to the window: "move:x,y",
         // "click:x,y" (the pointer moves there, then a press and a release), "rclick:x,y", "mdown:x,y" and "mup:x,y" (a
         // press held across a wait:, as MATCH FOUND's decline wants), "wheel:x,y,n" (n notches, positive up); a g in front
-        // ("gclick:x,y") is for the game's window
+        // ("gclick:x,y") is for the game's window. With --vpad, "vpad:<button>[:ms]" presses the virtual controller in
+        // both programs at once, as a real one is seen by both (MKA_INPUT_LOG=1 prints what each made of it)
         // (a comma before a digit belongs to a mouse step's x,y)
         const QStringList steps = arg("--nav", "").split(QRegularExpression(QStringLiteral(",(?!-?\\d)")), Qt::SkipEmptyParts);
         const int wait = arg("--wait", "4000").toInt();
@@ -437,32 +400,30 @@ int main(int argc, char* argv[])
             if (s.startsWith(QLatin1String("snap:"))) {
                 const QFileInfo fi(out);
                 const QString file = fi.path() + '/' + fi.completeBaseName() + '-' + s.mid(5) + ".png";
-                QTimer::singleShot(t, Qt::PreciseTimer, win, [file, state, save] {
-                    save(file);
-                    state(QFileInfo(file).fileName());
-                });
+                QTimer::singleShot(t, Qt::PreciseTimer, win, [file, save] { save(file, false); });
                 t += 300;  // the picture before the next step
                 continue;
             }
             if (s.startsWith(QLatin1String("focus:"))) {
-                const bool toGame = s.mid(6) == QLatin1String("game");
-                QTimer::singleShot(t, Qt::PreciseTimer, win, [win, toGame, gameWindow, describe] {
-                    QQuickWindow* g = gameWindow();
-                    QQuickWindow* to = toGame ? g : win;
-                    if (to) {
-                        if (to->visibility() == QWindow::Minimized)
-                            to->showNormal();
-                        to->raise();
-                        to->requestActivate();
+                const bool game = s.mid(6) == QLatin1String("game");
+                QTimer::singleShot(t, Qt::PreciseTimer, win, [win, game, host] {
+                    if (game) {
+                        host->bringForward();
+                    } else {
+                        if (win->visibility() == QWindow::Minimized)
+                            win->showNormal();
+                        win->raise();
+                        win->requestActivate();
                     }
                     // the state once the switch has happened
-                    QTimer::singleShot(400, win, [win, toGame, gameWindow, describe] {
-                        fprintf(stdout, "focus:%s\n", toGame ? "game" : "launcher");
-                        describe(win, QStringLiteral("  launcher"));
-                        if (QQuickWindow* g = gameWindow())
-                            describe(g, QStringLiteral("  game"));
-                        else
-                            fprintf(stdout, "  game: no window\n");
+                    QTimer::singleShot(400, win, [win, game, host] {
+                        fprintf(stdout, "focus:%s\n", game ? "game" : "launcher");
+                        const QRect g = win->geometry();
+                        fprintf(stdout, "  launcher: %d,%d %dx%d%s\n", g.x(), g.y(), g.width(), g.height(),
+                                win->isActive() ? ", ACTIVE" : "");
+                        fflush(stdout);
+                        host->send({{QStringLiteral("t"), QStringLiteral("test")},
+                                    {QStringLiteral("step"), QStringLiteral("describe:  game")}});
                     });
                 });
                 t += 900;
@@ -472,16 +433,18 @@ int main(int argc, char* argv[])
             static const QRegularExpression mouseStep(QStringLiteral("^(g?)(move|click|rclick|mdown|mup|wheel):(-?\\d+),(-?\\d+)(?:,(-?\\d+))?$"));
             const QRegularExpressionMatch mm = mouseStep.match(s);
             if (mm.hasMatch()) {
-                const bool toGame = !mm.captured(1).isEmpty();
+                if (!mm.captured(1).isEmpty()) {  // the game's window: its process runs the step
+                    const QString step = s.mid(1);
+                    QTimer::singleShot(t, Qt::PreciseTimer, win, [toGame, step] { toGame(step); });
+                    t += 700;
+                    continue;
+                }
                 const QString what = mm.captured(2);
                 const QPointF at(mm.captured(3).toInt(), mm.captured(4).toInt());
                 const int n = mm.captured(5).isEmpty() ? 1 : mm.captured(5).toInt();
-                auto target = [win, gameWindow, toGame]() -> QQuickWindow* { return toGame ? gameWindow() : win; };
-                auto mouse = [target, at](QEvent::Type type, Qt::MouseButton button, Qt::MouseButtons down) {
-                    if (QQuickWindow* w = target()) {
-                        QMouseEvent e(type, at, w->mapToGlobal(at), button, down, Qt::NoModifier);
-                        QCoreApplication::sendEvent(w, &e);
-                    }
+                auto mouse = [win, at](QEvent::Type type, Qt::MouseButton button, Qt::MouseButtons down) {
+                    QMouseEvent e(type, at, win->mapToGlobal(at), button, down, Qt::NoModifier);
+                    QCoreApplication::sendEvent(win, &e);
                 };
                 post(t, [mouse] { mouse(QEvent::MouseMove, Qt::NoButton, Qt::NoButton); });
                 if (what == QLatin1String("click") || what == QLatin1String("rclick")) {
@@ -493,12 +456,10 @@ int main(int argc, char* argv[])
                 } else if (what == QLatin1String("mup")) {
                     post(t + 150, [mouse] { mouse(QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton); });
                 } else if (what == QLatin1String("wheel")) {
-                    post(t + 150, [target, at, n] {
-                        if (QQuickWindow* w = target()) {
-                            QWheelEvent e(at, w->mapToGlobal(at), QPoint(), QPoint(0, 120 * n), Qt::NoButton,
-                                          Qt::NoModifier, Qt::NoScrollPhase, false);
-                            QCoreApplication::sendEvent(w, &e);
-                        }
+                    post(t + 150, [win, at, n] {
+                        QWheelEvent e(at, win->mapToGlobal(at), QPoint(), QPoint(0, 120 * n), Qt::NoButton,
+                                      Qt::NoModifier, Qt::NoScrollPhase, false);
+                        QCoreApplication::sendEvent(win, &e);
                     });
                 }
                 t += 700;
@@ -513,49 +474,82 @@ int main(int argc, char* argv[])
                             QMetaObject::invokeMethod(osk, "typed", Q_ARG(QVariant, QVariant(QString(c))),
                                                       Q_ARG(QVariant, QVariant(0)));
                 });
+            } else if (s.startsWith(QLatin1String("vpad:"))) {
+                // one press seen by both programs, as a real controller's is
+                const QString button = s.mid(5);
+                QTimer::singleShot(t, Qt::PreciseTimer, win, [&pad, toGame, button] {
+                    pad.press(button);
+                    toGame(QStringLiteral("vpad:") + button);
+                });
             } else if (s == QLatin1String("key:f11")) {
                 // F11 switches the window the player is in: the game's while it has focus, else the launcher's
-                QTimer::singleShot(t, Qt::PreciseTimer, win, [win, gameWindow] {
-                    QQuickWindow* g = gameWindow();
-                    QMetaObject::invokeMethod(g && g->isActive() ? static_cast<QObject*>(g) : win, "toggleFullScreen");
+                QTimer::singleShot(t, Qt::PreciseTimer, win, [win, inGame, toGame] {
+                    if (inGame())
+                        toGame(QStringLiteral("f11"));
+                    else
+                        QMetaObject::invokeMethod(win, "toggleFullScreen");
                 });
             } else if (s == QLatin1String("key:altenter")) {
                 // Alt+Enter, as the keyboard gives it, to the window the player is in (its own keys decide)
-                QTimer::singleShot(t, Qt::PreciseTimer, win, [win, gameWindow] {
-                    QQuickWindow* g = gameWindow();
-                    QWindow* to = g && g->isActive() ? static_cast<QWindow*>(g) : win;
+                QTimer::singleShot(t, Qt::PreciseTimer, win, [win, inGame, toGame] {
+                    if (inGame()) {
+                        toGame(QStringLiteral("altenter"));
+                        return;
+                    }
                     QKeyEvent down(QEvent::KeyPress, Qt::Key_Return, Qt::AltModifier);
                     QKeyEvent up(QEvent::KeyRelease, Qt::Key_Return, Qt::AltModifier);
-                    QCoreApplication::sendEvent(to, &down);
-                    QCoreApplication::sendEvent(to, &up);
+                    QCoreApplication::sendEvent(win, &down);
+                    QCoreApplication::sendEvent(win, &up);
                 });
             } else if (s.startsWith(QLatin1String("hold:"))) {
                 // "hold:<key>:<ms>": the key down and held that long, as a keyboard repeats it, then let go
                 const QStringList p = s.mid(5).split(':');
                 const int key = keys.value(p.value(0), 0);
                 const int ms = p.value(1).toInt();
-                QTimer::singleShot(t, Qt::PreciseTimer, &input, [&input, key] { input.keyEvent(key, true, false); });
-                for (int r = 500; r < ms; r += 33)
-                    QTimer::singleShot(t + r, Qt::PreciseTimer, &input, [&input, key] { input.keyEvent(key, true, true); });
-                QTimer::singleShot(t + ms, Qt::PreciseTimer, &input, [&input, key] { input.keyEvent(key, false, false); });
+                QTimer::singleShot(t, Qt::PreciseTimer, &input, [&input, key, ms, s, inGame, toGame] {
+                    if (inGame()) {
+                        toGame(s);
+                        return;
+                    }
+                    input.keyEvent(key, true, false);
+                    for (int r = 500; r < ms; r += 33)
+                        QTimer::singleShot(r, Qt::PreciseTimer, &input, [&input, key] { input.keyEvent(key, true, true); });
+                    QTimer::singleShot(ms, Qt::PreciseTimer, &input, [&input, key] { input.keyEvent(key, false, false); });
+                });
                 t += ms;
             } else if (s.startsWith(QLatin1String("key:"))) {
                 const int key = keys.value(s.mid(4), 0);
-                QTimer::singleShot(t, Qt::PreciseTimer, &input, [&input, key] { input.keyEvent(key, true, false); });
-                QTimer::singleShot(t + 100, Qt::PreciseTimer, &input, [&input, key] { input.keyEvent(key, false, false); });
+                QTimer::singleShot(t, Qt::PreciseTimer, &input, [&input, key, s, inGame, toGame] {
+                    if (inGame()) {
+                        toGame(s);
+                        return;
+                    }
+                    input.keyEvent(key, true, false);
+                    QTimer::singleShot(100, Qt::PreciseTimer, &input, [&input, key] { input.keyEvent(key, false, false); });
+                });
             } else {
-                QTimer::singleShot(t, Qt::PreciseTimer, &input, [&input, s] { emit input.nav(s); });
+                QTimer::singleShot(t, Qt::PreciseTimer, &input, [&input, s, inGame, toGame] {
+                    if (inGame())
+                        toGame(QStringLiteral("nav:") + s);
+                    else
+                        emit input.nav(s);
+                });
             }
             t += 700;
         }
-        QTimer::singleShot(t + wait, Qt::PreciseTimer, &app, [win, out, state, save, &session] {
-            save(out);
-            state(QFileInfo(out).fileName());
-            QImage frame;
-            quint64 serial = 0;
-            if (session.frames()->take(frame, serial))
-                frame.save(out + ".frame.png");
-            QMetaObject::invokeMethod(win, "quitApp");  // as QUIT does: the game's window lets it through
+        QTimer::singleShot(t + wait, Qt::PreciseTimer, &app, [win, out, save, host] {
+            save(out, true);
+            // the game's picture is saved by its process: the app quits once it has said so (or soon anyway)
+            auto quit = [win] { QMetaObject::invokeMethod(win, "quitApp"); };
+            if (!host->running()) {
+                quit();
+                return;
+            }
+            QObject::connect(host, &GameHost::message, win, [quit](const QJsonObject& m) {
+                if (m.value(QStringLiteral("t")).toString() == QLatin1String("shot"))
+                    QTimer::singleShot(100, quit);
+            });
+            QTimer::singleShot(4000, win, quit);
         });
     }
     const int rc = app.exec();

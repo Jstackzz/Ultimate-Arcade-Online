@@ -1361,6 +1361,8 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
             if (unlockLater && frame == kUnlockFrame)
                 unlockAfterBoot();
             uint16_t p1 = 0, p2 = 0;
+            if (input_ && !preview)
+                input_->refreshPads();  // the controllers as they are now, for the frame about to run
             if (trainer) {
                 trainer->pads(FoldRun(input_->padState(0), hasRun), FoldRun(input_->padState(1), hasRun), p1, p2);
             } else if (!preview) {
@@ -1555,6 +1557,8 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
             // waiting for the other player played its coins into nothing and was lost
             uint16_t mine = 0;
             if (started) {
+                if (input_ && !test && net->autoplay.empty())
+                    input_->refreshPads();  // the controllers as they are now, for this frame's input
                 mine = test                    ? Scripted(net->side, frame)
                        : !net->autoplay.empty() ? Autoplay(net->autoplay, net->side, frame)
                                                 : FoldRun(input_->padState(0), hasRun);

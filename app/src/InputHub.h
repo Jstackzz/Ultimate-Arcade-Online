@@ -12,6 +12,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <vector>
 
 struct SDL_Gamepad;
@@ -28,6 +29,10 @@ class InputHub : public QObject {
     Q_PROPERTY(bool listening READ listening NOTIFY listeningChanged)
     Q_PROPERTY(QString listenNote READ listenNote NOTIFY listeningChanged)  // why the last press was not taken
     Q_PROPERTY(int listenMs READ listenMs CONSTANT)
+    // whether this app's window has the controllers at all (the launcher and the game are two processes, both seeing
+    // every controller: each is told when they are its own). Off: nothing a controller does reaches this app, neither
+    // the menus nor a game; the keyboard follows the window's focus by itself
+    Q_PROPERTY(bool controllersOn READ controllersOn WRITE setControllersOn NOTIFY controllersOnChanged)
 
 public:
     explicit InputHub(QObject* parent = nullptr);
@@ -49,9 +54,18 @@ public:
     Q_INVOKABLE void stopListening();
     // the player's controls as they first were
     Q_INVOKABLE void resetBindings(int player);
+    // the controls read again from Settings (the game's process: the launcher changed them)
+    void reloadControls();
 
     // read by the game thread: a player's arcade pad, pad:: bits
     uint16_t padState(int player) const { return player >= 0 && player < 2 ? pads_[player].load() : 0; }
+    // the game thread, right before a frame: the controllers read now (SDL's state brought up to date on this
+    // thread), so a press reaches the frame without waiting for the window's thread to poll
+    void refreshPads();
+    // the keys held go (the window lost the focus: their releases will not come to it)
+    Q_INVOKABLE void clearKeys();
+    bool controllersOn() const { return controllersOn_.load(); }
+    void setControllersOn(bool on);
 
     int padCount() const { return int(open_.size()); }
     QStringList padNames() const;
@@ -71,6 +85,7 @@ signals:
     void pauseRequested();  // in a game: BACK / VIEW on a controller, Escape on the keyboard
     void padsChanged();
     void gameModeChanged();
+    void controllersOnChanged();
     void bindingsChanged();
     void listeningChanged();
     // listening is over: what came of it, for a toast ("HIGH PUNCH: RB (swapped with RUN)"); empty when cancelled
@@ -83,6 +98,7 @@ private:
     void closePad(uint32_t id);
     void navPress(const QString& action);
     void updatePads();
+    void makePads();  // under padLock_
     uint16_t keyBits(int key) const;
     // listening
     int padIndex(uint32_t id) const;
@@ -105,12 +121,17 @@ private:
         bool triggerDown[2] = {false, false};  // each trigger as a button, for listening
     };
     std::vector<Pad> open_;
+    // open_, controls_, the trigger and latch state and keyboard_: the window's thread and the game thread's
+    // refreshPads both make the pads from them
+    mutable std::mutex padLock_;
+    std::atomic<bool> controllersOn_{true};
+    std::atomic<bool> gameModeOn_{false};  // gameMode_, for the game thread
     QTimer timer_;
     bool ok_ = false;
     bool gameMode_ = false;
     bool backDown_ = false, backRepeat_ = false;
     qint64 backAt_ = 0;  // when "back" last came (a release that never came does not make every press a repeat)
-    uint16_t keyboard_ = 0;  // player 1's keys
+    std::atomic<uint16_t> keyboard_{0};  // player 1's keys
     QList<int> keysDown_;    // the keys held down in a game, for keyboard_
     std::array<std::atomic<uint16_t>, 2> pads_{};
     uint16_t latched_[2] = {0, 0};  // buttons held as the game took the controllers: not the game's until let go

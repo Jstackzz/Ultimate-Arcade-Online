@@ -48,8 +48,25 @@ static QString DataDir()
     return d;
 }
 
+static bool g_readCopy = false;
+
+// settings.ini, or the game's process's copy of it (Settings::readCopy), taken fresh
+static QString SettingsFile()
+{
+    const QString real = DataDir() + "/settings.ini";
+    if (!g_readCopy)
+        return real;
+    const QString copy = DataDir() + "/game-settings.ini";
+    QFile::remove(copy);
+    QFile::copy(real, copy);
+    QFile(copy).setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+    return copy;
+}
+
+void Settings::readCopy() { g_readCopy = true; }
+
 Settings::Settings(QObject* parent)
-    : QObject(parent), dataDir_(DataDir()), s_(DataDir() + "/settings.ini", QSettings::IniFormat)
+    : QObject(parent), dataDir_(DataDir()), s_(SettingsFile(), QSettings::IniFormat)
 {
     g_instance = this;
     QDir().mkpath(nvramDir());
@@ -65,7 +82,49 @@ void Settings::put(const QString& key, const QVariant& v)
         return;
     s_.setValue(key, v);
     s_.sync();
+    forward(key, v);
     emit changed();
+}
+
+void Settings::forward(const QString& key, const QVariant& v)
+{
+    if (!writer_)
+        return;
+    pending_.insert(key, v);
+    writer_(key, v);
+}
+
+void Settings::reload()
+{
+    if (!g_readCopy)
+        return;
+    // the launcher's file again, over the copy; the game's own changes it has not written yet stay as they are
+    const QString copy = s_.fileName();
+    s_.sync();
+    QFile::remove(copy);
+    QFile::copy(DataDir() + "/settings.ini", copy);
+    QFile(copy).setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+    s_.sync();
+    for (auto it = pending_.begin(); it != pending_.end();) {
+        if (s_.value(it.key()) == it.value()) {
+            it = pending_.erase(it);
+        } else {
+            s_.setValue(it.key(), it.value());
+            ++it;
+        }
+    }
+    s_.sync();
+    emit changed();
+}
+
+void Settings::writeFromGame(const QString& key, const QVariant& value)
+{
+    // the game's window place is kept as keepGameWindow keeps it (without changed()); the rest as the menus change them
+    if (key == QLatin1String("display/game_window")) {
+        keepGameWindow(value.toRectF());
+        return;
+    }
+    put(key, value);
 }
 
 QString Settings::romDir() const
@@ -166,6 +225,7 @@ void Settings::keepGameWindow(const QRectF& normal)
         return;
     s_.setValue("display/game_window", r);
     s_.sync();
+    forward(QStringLiteral("display/game_window"), r);
 }
 
 void Settings::plainWindowState(QObject* window) const

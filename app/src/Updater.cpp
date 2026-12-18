@@ -1,5 +1,7 @@
 #include "Updater.h"
 
+#include "GameHost.h"
+
 #include "online/AppPaths.h"
 
 #include <QCoreApplication>
@@ -736,6 +738,10 @@ void Updater::install()
 {
     if (phase_ != Phase::Ready)
         return;
+    // the game's own program (UltimateArcadeGame.exe) is in the same folder: it ends first, or its files could not
+    // be replaced
+    if (GameHost* game = GameHost::instance())
+        game->shutdown();
     const QString dir = targetDir();
     const QString other = runningFrom(dir);
     if (!other.isEmpty()) {

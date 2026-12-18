@@ -4,16 +4,31 @@
 #include "LatencyProbe.h"
 #include "Settings.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDebug>
+#include <QFileInfo>
 
 #include <algorithm>
+#include <cstdio>
 
 #include <SDL3/SDL.h>
 
 namespace {
 
 qint64 NowMs() { return QDateTime::currentMSecsSinceEpoch(); }
+
+// tests (MKA_INPUT_LOG=1): what this app made of a controller's button, printed with the program's name (the
+// launcher and the game's process both see every controller)
+void InputLog(const QString& what)
+{
+    static const bool on = qEnvironmentVariableIsSet("MKA_INPUT_LOG");
+    if (!on)
+        return;
+    static const QString who = QFileInfo(QCoreApplication::applicationFilePath()).completeBaseName();
+    fprintf(stdout, "input %s: %s\n", qPrintable(who), qPrintable(what));
+    fflush(stdout);
+}
 
 // what a controller gives the games under one player's controls (Controls.h; by default the arcade layout: the face
 // buttons are the four attacks, west high punch, south low punch, north high kick, east low kick, the triggers block
@@ -105,7 +120,10 @@ void InputHub::openPad(uint32_t id)
     const char* n = SDL_GetGamepadName(g);
     p.name = n ? QString::fromUtf8(n) : QStringLiteral("Controller");
     p.type = int(SDL_GetGamepadType(g));
-    open_.push_back(p);
+    {
+        std::lock_guard<std::mutex> lock(padLock_);
+        open_.push_back(p);
+    }
     emit padsChanged();
     emit bindingsChanged();  // their labels are the controllers'
 }
@@ -114,8 +132,11 @@ void InputHub::closePad(uint32_t id)
 {
     for (auto it = open_.begin(); it != open_.end(); ++it) {
         if (it->id == id) {
-            SDL_CloseGamepad(it->pad);
-            open_.erase(it);
+            {
+                std::lock_guard<std::mutex> lock(padLock_);
+                SDL_CloseGamepad(it->pad);
+                open_.erase(it);
+            }
             emit padsChanged();
             emit bindingsChanged();
             return;
@@ -157,21 +178,56 @@ void InputHub::setGameMode(bool on)
     if (on)
         stopListening();
     gameMode_ = on;
+    gameModeOn_ = on;
     heldNav_.clear();
     keyboard_ = 0;
     keysDown_.clear();
-    // a button held as the game takes the controllers (the A or B that closed the pause menu) stays out of the game
-    // until it is let go: on a select screen one frame of it picked the fighter under the cursor. The stick is free
-    constexpr uint16_t kStick = pad::Up | pad::Down | pad::Left | pad::Right;
-    for (size_t i = 0; i < 2; i++)
-        latched_[i] = on && i < open_.size() ? uint16_t(PadBits(open_[i].pad, controls_[i], open_[i].triggerHeld) & ~kStick) : 0;
+    {
+        // a button held as the game takes the controllers (the A or B that closed the pause menu) stays out of the
+        // game until it is let go: on a select screen one frame of it picked the fighter under the cursor. The stick
+        // is free
+        constexpr uint16_t kStick = pad::Up | pad::Down | pad::Left | pad::Right;
+        std::lock_guard<std::mutex> lock(padLock_);
+        for (size_t i = 0; i < 2; i++)
+            latched_[i] = on && i < open_.size()
+                              ? uint16_t(PadBits(open_[i].pad, controls_[i], open_[i].triggerHeld) & ~kStick) : 0;
+    }
     updatePads();
     emit gameModeChanged();
 }
 
+void InputHub::setControllersOn(bool on)
+{
+    if (controllersOn_.load() == on)
+        return;
+    {
+        // as when a game takes the controllers: a button held at the switch is not this app's until let go (the A
+        // that started a game in the launcher, the one that ended it in the game's window)
+        constexpr uint16_t kStick = pad::Up | pad::Down | pad::Left | pad::Right;
+        std::lock_guard<std::mutex> lock(padLock_);
+        controllersOn_ = on;
+        for (size_t i = 0; i < 2; i++)
+            latched_[i] = on && i < open_.size()
+                              ? uint16_t(PadBits(open_[i].pad, controls_[i], open_[i].triggerHeld) & ~kStick) : 0;
+    }
+    heldNav_.clear();
+    stickDir_[0] = stickDir_[1] = 0;
+    if (!on && listen_.active)
+        stopListening();
+    updatePads();
+    emit controllersOnChanged();
+}
+
+void InputHub::clearKeys()
+{
+    keysDown_.clear();
+    keyboard_ = 0;
+    updatePads();
+}
+
 void InputHub::navPress(const QString& action)
 {
-    if (gameMode_ || listen_.active)
+    if (gameMode_ || listen_.active || !controllersOn_.load())
         return;
     if (action == QLatin1String("back")) {
         const qint64 now = NowMs();
@@ -179,6 +235,7 @@ void InputHub::navPress(const QString& action)
         backDown_ = true;
         backAt_ = now;
     }
+    InputLog(QStringLiteral("nav ") + action);
     emit nav(action);
     backRepeat_ = false;
 }
@@ -224,9 +281,10 @@ bool InputHub::keyEvent(int key, bool pressed, bool autoRepeat)
         } else if (!pressed) {
             keysDown_.removeAll(key);
         }
-        keyboard_ = 0;
+        uint16_t held = 0;
         for (int k : keysDown_)
-            keyboard_ |= keyBits(k);
+            held |= keyBits(k);
+        keyboard_ = held;
         updatePads();
         return true;
     }
@@ -256,14 +314,33 @@ bool InputHub::keyEvent(int key, bool pressed, bool autoRepeat)
 
 void InputHub::updatePads()
 {
-    uint16_t p[2] = {keyboard_, 0};
-    for (size_t i = 0; i < open_.size() && i < 2; i++) {
-        const uint16_t b = PadBits(open_[i].pad, controls_[i], open_[i].triggerHeld);
-        latched_[i] &= b;  // let go: the game's again
-        p[i] |= uint16_t(b & ~latched_[i]);
+    std::lock_guard<std::mutex> lock(padLock_);
+    makePads();
+}
+
+void InputHub::refreshPads()
+{
+    if (!ok_ || !gameModeOn_.load())
+        return;
+    SDL_UpdateJoysticks();
+    std::lock_guard<std::mutex> lock(padLock_);
+    makePads();
+}
+
+void InputHub::makePads()
+{
+    uint16_t p[2] = {keyboard_.load(), 0};
+    if (controllersOn_.load()) {
+        for (size_t i = 0; i < open_.size() && i < 2; i++) {
+            const uint16_t b = PadBits(open_[i].pad, controls_[i], open_[i].triggerHeld);
+            latched_[i] &= b;  // let go: the game's again
+            p[i] |= uint16_t(b & ~latched_[i]);
+        }
     }
-    if (!gameMode_)
+    if (!gameModeOn_.load())
         p[0] = p[1] = 0;  // the menus have the controllers (an online game runs on under its pause menu)
+    if (p[0] != pads_[0].load() || p[1] != pads_[1].load())
+        InputLog(QStringLiteral("game pads %1 %2").arg(p[0], 4, 16, QLatin1Char('0')).arg(p[1], 4, 16, QLatin1Char('0')));
     pads_[0].store(p[0]);
     pads_[1].store(p[1]);
     if (LatencyProbe* probe = LatencyProbe::instance())
@@ -284,6 +361,12 @@ void InputHub::poll()
             closePad(e.gdevice.which);
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
+            if (!controllersOn_.load()) {
+                InputLog(QStringLiteral("button %1 ignored (the controllers are the other app's)").arg(e.gbutton.button));
+                break;  // the other app's (the launcher's or the game's)
+            }
+            if (gameMode_)
+                InputLog(QStringLiteral("button %1 to the game").arg(e.gbutton.button));
             if (listen_.active) {  // nothing steers the menus while a press is waited for
                 heardButton(padIndex(e.gbutton.which), e.gbutton.button, true);
                 break;
@@ -318,6 +401,8 @@ void InputHub::poll()
             break;
         }
         case SDL_EVENT_GAMEPAD_BUTTON_UP:
+            if (!controllersOn_.load())
+                break;
             if (e.gbutton.button == SDL_GAMEPAD_BUTTON_EAST || e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK) {
                 backDown_ = false;
                 emit navReleased(QStringLiteral("back"));
@@ -335,7 +420,7 @@ void InputHub::poll()
     if (listen_.active)
         pollListening();
 
-    if (gameMode_ || open_.empty() || listen_.active)
+    if (gameMode_ || open_.empty() || listen_.active || !controllersOn_.load())
         return;
     // the first controller's left stick steers the menus too, with the same repeat as a held d-pad
     const int lx = SDL_GetGamepadAxis(open_.front().pad, SDL_GAMEPAD_AXIS_LEFTX);
@@ -414,6 +499,21 @@ void InputHub::saveControls(int player)
         s->setPlayerControls(player, controls_[player]);
     for (auto& p : open_)
         p.triggerHeld = 0;
+    emit bindingsChanged();
+}
+
+void InputHub::reloadControls()
+{
+    Settings* s = Settings::instance();
+    if (!s)
+        return;
+    {
+        std::lock_guard<std::mutex> lock(padLock_);
+        for (int p = 0; p < 2; p++)
+            controls_[p] = s->playerControls(p);
+        for (auto& p : open_)
+            p.triggerHeld = 0;
+    }
     emit bindingsChanged();
 }
 

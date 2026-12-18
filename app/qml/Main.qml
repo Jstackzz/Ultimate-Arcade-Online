@@ -5,9 +5,11 @@ import MKArcade.Native
 
 // The launcher's window: the backdrop, a stack of screens driven by the controller (or keyboard), and the overlays
 // (on-screen keyboard, toasts, quit). Screens implement nav(action) and list their button prompts.
-// The menus are in a window, as the MK3D launcher is (or full screen: Settings, DISPLAY). A game is not in it: it
-// opens in its own window (GameWindow.qml, full screen on this window's monitor or in a window, as the games' setting
-// has it), and the launcher stays there to be switched to (Alt+Tab) while the game runs.
+// The menus are in a window, as the MK3D launcher is (or full screen: Settings, DISPLAY). A game is not in it: it is
+// played in a program of its own, UltimateArcadeGame.exe (GameHost.h, its window GameMain.qml: full screen on this
+// window's monitor or in a window, as the games' setting has it), and the launcher stays there to be switched to
+// (Alt+Tab) while the game runs. The controllers are the game's while it is open, except while this window is the one
+// in front and the game is a local one (paused, as it is when left): then they steer these menus again.
 Window {
     id: win
     // where the menus' window opens: its place and size from last time while that is on a screen, else centred on
@@ -26,7 +28,9 @@ Window {
     property string wantPreview: ""
     property bool quitting: false
     property bool askedForAccount: false  // this run's PRESS START asked a new PC for an account already
-    readonly property bool gameOpen: gameWin.visible  // a game is running in its window
+    readonly property bool gameOpen: gameHost.open  // a game is running in its window (or on its way)
+    // the controllers: these menus' unless a game has them (InputHub's controllersOn; the game's process has its own)
+    Binding { target: input; property: "controllersOn"; value: !win.gameOpen || (win.active && gameHost.local) }
 
     Binding { target: Theme; property: "s"; value: Math.min(win.width / 1920, win.height / 1080) }
 
@@ -69,7 +73,7 @@ Window {
     onWidthChanged: placeTimer.restart()
     onHeightChanged: placeTimer.restart()
     onVisibilityChanged: placeTimer.restart()
-    onClosing: { keepPlace(); gameWin.close_() }  // closing the launcher ends the app, and a game with it
+    onClosing: { keepPlace(); gameHost.close() }  // closing the launcher ends the app, and a game with it
     Connections {
         target: Qt.application
         function onAboutToQuit() { if (win.visible) win.keepPlace() }
@@ -113,37 +117,33 @@ Window {
         wantPreview = set
         previewTimer.restart()
     }
-    // a game opens in its own window; one game at a time (there is one emulator), so a second start brings the
-    // running game's window forward instead
+    // a game opens in the game's own program and window; one game at a time, so a second start brings the running
+    // game's window forward instead. The screens' preview stops meanwhile
     function startGame(set, mode) {
-        if (gameOpen) { gameWin.bringForward(); return }
+        if (gameOpen) { gameHost.bringForward(); return }
         previewTimer.stop()
-        emu.play(set, mode)
-        gameWin.open(set, mode)
+        if (emu.mode === "preview") emu.stop()
+        gameHost.play(set, mode)
     }
     function startNetGame(set, side, port, peer, delay) {
-        if (gameOpen) { gameWin.bringForward(); return }
+        if (gameOpen) { gameHost.bringForward(); return }
         previewTimer.stop()
-        emu.playNet(set, side, port, peer, delay)
-        gameWin.open(set, "net")
+        if (emu.mode === "preview") emu.stop()
+        gameHost.playNet(set, side, port, peer, delay)
     }
-    // the game is over: its window goes, the launcher is in front, and its screens' preview comes back
+    // the game is over (its window went): the launcher is in front, and its screens' preview comes back
     function closeGame() {
-        input.gameMode = false
-        gameWin.close_()
         comeForward()
         previewTimer.restart()
     }
-    function leaveGame() {
-        emu.stop()
-        closeGame()
-    }
+    // the game ends from here (a lobby's match takes its place): its window goes
+    function leaveGame() { gameHost.close() }
 
     Timer {
         id: previewTimer
         interval: 380
         onTriggered: {
-            if (win.gameOpen) return  // one emulator: no previews while a game runs
+            if (win.gameOpen) return  // no previews while a game runs
             if (win.wantPreview === "") { if (emu.mode === "preview") emu.stop(); return }
             if (emu.mode === "preview" && emu.set === win.wantPreview) return
             emu.play(win.wantPreview, "preview")
@@ -152,15 +152,21 @@ Window {
     Connections {
         target: emu
         function onArtChanged(set) { win.artRevision++ }
-        // an online match the server set up: its game comes up wherever the player is, and goes once it is over
+    }
+    // the game's program: an online match the server set up comes up in its window wherever the player is (that
+    // program opens it), and goes once it is over; a game's window that went brings the launcher back
+    Connections {
+        target: gameHost
         function onLinkStarted(set) {
             previewTimer.stop()
+            if (emu.mode === "preview") emu.stop()
             osk.close()
-            if (win.gameOpen && gameWin.mode !== "link") gameWin.switchTo(set, "link")  // it took the emulator: the window too
-            else if (!win.gameOpen) gameWin.open(set, "link")
         }
-        function onLinkParked() {
-            if (win.gameOpen && gameWin.mode === "link") win.closeGame()
+        function onClosed() { win.closeGame() }
+        function onCrashed(why) {
+            win.toast(why)
+            win.comeForward()
+            previewTimer.restart()
         }
     }
     Connections {
@@ -170,7 +176,6 @@ Window {
     Connections {
         target: input
         function onNav(a) {
-            if (win.gameOpen && gameWin.active) { gameWin.nav(a); return }  // the game's own menus
             if (osk.visible) { osk.nav(a); return }
             if (win.quitting) { win.quitNav(a); return }
             if (found.visible) { found.nav(a); return }
@@ -179,9 +184,6 @@ Window {
             if (stack.currentItem && stack.currentItem.nav) stack.currentItem.nav(a)
         }
         function onNavReleased(a) { found.released(a) }
-        function onPauseRequested() {
-            if (win.gameOpen) gameWin.pauseRequested()
-        }
     }
 
     // the app ends: Qt asks every window to close first, and the game's window (which keeps its X for itself) lets
@@ -296,7 +298,7 @@ Window {
                 font.weight: Font.Bold
                 font.letterSpacing: Theme.px(2)
             }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: gameWin.bringForward() }
+            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: gameHost.bringForward() }
         }
 
         UpdatePrompt { id: updatePrompt; app: win }  // a newer release on GitHub (Updater.h): A updates, B later
@@ -367,5 +369,13 @@ Window {
     Component { id: inviteComp; InviteScreen {} }
     Component { id: tournamentsComp; TournamentsScreen {} }
     Component { id: tournamentRoomComp; TournamentRoomScreen {} }
-    GameWindow { id: gameWin; app: win }
+    // the game's window, as the launcher's screens know it: it is in the game's own program (GameHost)
+    QtObject {
+        id: gameWin
+        readonly property bool visible: gameHost.open
+        readonly property string set: gameHost.set
+        readonly property string mode: gameHost.mode
+        readonly property bool active: gameHost.active
+        function bringForward() { gameHost.bringForward() }
+    }
 }

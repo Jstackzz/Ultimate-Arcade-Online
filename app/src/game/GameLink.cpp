@@ -1,0 +1,320 @@
+#include "GameLink.h"
+
+#include "../GamePipe.h"
+#include "../GameSession.h"
+#include "../InputHub.h"
+#include "../Settings.h"
+#include "../TestPad.h"
+#include "LinkHandle.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QImage>
+#include <QJsonArray>
+#include <QKeyEvent>
+#include <QLocalSocket>
+#include <QMap>
+#include <QMouseEvent>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QRegularExpression>
+#include <QScreen>
+#include <QTimer>
+#include <QWheelEvent>
+
+#include <cstdio>
+
+#include <windows.h>
+
+void OnlineMirror::setState(const QJsonObject& s)
+{
+    if (s == s_)
+        return;
+    s_ = s;
+    emit changed();
+}
+
+GameLink::GameLink(GameSession* session, Settings* settings, InputHub* input, qint64 launcherPid, QObject* parent)
+    : QObject(parent), session_(session), settings_(settings), input_(input), launcherPid_(launcherPid)
+{
+    online_.setCall([this](const QString& name, const QJsonValue& arg) {
+        QJsonObject m{{QStringLiteral("t"), QStringLiteral("call")}, {QStringLiteral("name"), name}};
+        if (!arg.isUndefined() && !arg.isNull())
+            m.insert(QStringLiteral("arg"), arg);
+        send(m);
+    });
+    // what the game changes in the settings, the launcher writes
+    if (settings_)
+        settings_->setWriter([this](const QString& key, const QVariant& value) {
+            send({{QStringLiteral("t"), QStringLiteral("set")}, {QStringLiteral("key"), key},
+                  {QStringLiteral("value"), GamePipe::toJson(value)}});
+        });
+    if (session_) {
+        connect(session_, &GameSession::linkStarted, this, [this](const QString& set) {
+            send({{QStringLiteral("t"), QStringLiteral("linkStarted")}, {QStringLiteral("set"), set}});
+        });
+        connect(session_, &GameSession::linkParked, this,
+                [this] { send({{QStringLiteral("t"), QStringLiteral("linkParked")}}); });
+    }
+}
+
+GameLink::~GameLink()
+{
+    for (LinkHandle* h : handles_)
+        delete h;
+    handles_.clear();
+    if (settings_)
+        settings_->setWriter(nullptr);
+}
+
+bool GameLink::connectTo(const QString& serverName)
+{
+    auto* s = new QLocalSocket;
+    pipe_ = new GamePipe(s, this);
+    connect(pipe_, &GamePipe::received, this, &GameLink::onMessage);
+    // the launcher went (closed, crashed, a test stopped it): this process goes too
+    connect(pipe_, &GamePipe::closed, this, &GameLink::quitRequested, Qt::QueuedConnection);
+    s->connectToServer(serverName);
+    if (!s->waitForConnected(10000)) {
+        fprintf(stderr, "game: the launcher's pipe %s could not be reached: %s\n", qPrintable(serverName),
+                qPrintable(s->errorString()));
+        return false;
+    }
+    send({{QStringLiteral("t"), QStringLiteral("hello")}, {QStringLiteral("pid"), QCoreApplication::applicationPid()}});
+    return true;
+}
+
+void GameLink::send(const QJsonObject& message)
+{
+    if (pipe_)
+        pipe_->send(message);
+}
+
+void GameLink::sendLine(const QString& line)
+{
+    fprintf(stdout, "%s\n", qPrintable(line));
+    fflush(stdout);
+}
+
+void GameLink::windowState(bool open, const QString& set, const QString& mode, bool active)
+{
+    const QJsonObject m{{QStringLiteral("t"), QStringLiteral("window")}, {QStringLiteral("open"), open},
+                        {QStringLiteral("set"), set}, {QStringLiteral("mode"), mode}, {QStringLiteral("active"), active}};
+    if (m == lastWindow_)
+        return;
+    lastWindow_ = m;
+    send(m);
+}
+
+void GameLink::allowLauncher()
+{
+    if (launcherPid_ > 0)
+        AllowSetForegroundWindow(DWORD(launcherPid_));
+}
+
+void GameLink::placeNear(const QJsonValue& launcher)
+{
+    // the game's window opens on the launcher's screen (the first time, and in tests); its place is its own after that
+    if (!window_ || !launcher.isArray())
+        return;
+    const QJsonArray a = launcher.toArray();
+    const QPoint centre(a.at(0).toInt() + a.at(2).toInt() / 2, a.at(1).toInt() + a.at(3).toInt() / 2);
+    for (QScreen* s : QGuiApplication::screens())
+        if (s->geometry().contains(centre)) {
+            window_->setScreen(s);
+            return;
+        }
+}
+
+void GameLink::openHandle(int h, const QString& gameId, const QString& dir)
+{
+    if (handles_.contains(h))
+        return;
+    auto* l = new LinkHandle(session_, gameId, dir, this);
+    handles_.insert(h, l);
+    connect(l, &LinkHandle::statusChanged, this, [this, h](const QString& line) {
+        send({{QStringLiteral("t"), QStringLiteral("status")}, {QStringLiteral("h"), h}, {QStringLiteral("line"), line}});
+    });
+    connect(l, &LinkHandle::gone, this, [this, h, l] {
+        send({{QStringLiteral("t"), QStringLiteral("gone")}, {QStringLiteral("h"), h}});
+        if (handles_.value(h) == l)
+            handles_.remove(h);
+        l->deleteLater();
+    });
+    l->start();
+}
+
+void GameLink::onMessage(const QJsonObject& m)
+{
+    const QString t = m.value(QStringLiteral("t")).toString();
+    const auto str = [&m](const char* key) { return m.value(QLatin1String(key)).toString(); };
+    if (t == QLatin1String("play")) {
+        if (!session_ || !window_)
+            return;
+        placeNear(m.value(QStringLiteral("launcher")));
+        session_->play(str("set"), str("mode"));
+        QMetaObject::invokeMethod(window_, "open", Q_ARG(QVariant, str("set")), Q_ARG(QVariant, str("mode")));
+    } else if (t == QLatin1String("net")) {
+        if (!session_ || !window_)
+            return;
+        placeNear(m.value(QStringLiteral("launcher")));
+        session_->playNet(str("set"), m.value(QStringLiteral("side")).toInt(), m.value(QStringLiteral("port")).toInt(),
+                          str("peer"), m.value(QStringLiteral("delay")).toInt());
+        QMetaObject::invokeMethod(window_, "open", Q_ARG(QVariant, str("set")), Q_ARG(QVariant, QStringLiteral("net")));
+    } else if (t == QLatin1String("front")) {
+        if (window_ && window_->isVisible())
+            QMetaObject::invokeMethod(window_, "bringForward");
+    } else if (t == QLatin1String("close")) {
+        if (window_ && window_->isVisible())
+            QMetaObject::invokeMethod(window_, "leaveGame");
+        else if (session_)
+            session_->stop();
+    } else if (t == QLatin1String("stop")) {
+        if (session_)
+            session_->stop();
+    } else if (t == QLatin1String("quit")) {
+        emit quitRequested();
+    } else if (t == QLatin1String("open")) {
+        openHandle(m.value(QStringLiteral("h")).toInt(), str("game"), str("dir"));
+    } else if (t == QLatin1String("cmd")) {
+        if (LinkHandle* l = handles_.value(m.value(QStringLiteral("h")).toInt()))
+            l->command(str("line"));
+    } else if (t == QLatin1String("drop")) {
+        if (LinkHandle* l = handles_.take(m.value(QStringLiteral("h")).toInt())) {
+            l->disconnect(this);
+            l->quit();
+            l->deleteLater();
+        }
+    } else if (t == QLatin1String("settings")) {
+        if (settings_)
+            settings_->reload();
+        if (input_)
+            input_->reloadControls();
+    } else if (t == QLatin1String("online")) {
+        online_.setState(m.value(QStringLiteral("s")).toObject());
+    } else if (t == QLatin1String("notice")) {
+        emit online_.notice(str("text"));
+    } else if (t == QLatin1String("test")) {
+        runStep(str("step"));
+    } else if (t == QLatin1String("shot")) {
+        shot(str("file"), m.value(QStringLiteral("frame")).toBool());
+    }
+}
+
+namespace {
+QString Describe(QQuickWindow* w, const QString& what)
+{
+    static const char* const kinds[] = {"hidden", "automatic", "windowed", "minimized", "maximized", "full screen"};
+    const QRect g = w->geometry(), f = w->frameGeometry();
+    const QRect s = w->screen() ? w->screen()->geometry() : QRect();
+    return QString::asprintf("%s: %s, %d,%d %dx%d (frame %d,%d %dx%d), screen %d,%d %dx%d%s", qPrintable(what),
+                             w->isVisible() ? kinds[w->visibility()] : "closed", g.x(), g.y(), g.width(), g.height(),
+                             f.x(), f.y(), f.width(), f.height(), s.x(), s.y(), s.width(), s.height(),
+                             w->isActive() ? ", ACTIVE" : "");
+}
+}  // namespace
+
+void GameLink::shot(const QString& file, bool frame)
+{
+    bool ok = false;
+    if (window_ && window_->isVisible()) {
+        ok = window_->grabWindow().save(file);
+        sendLine(Describe(window_, QFileInfo(file).fileName()));
+    }
+    if (frame && session_) {
+        QImage img;
+        quint64 serial = 0;
+        if (session_->frames()->take(img, serial))
+            img.save(file + QStringLiteral(".frame.png"));
+    }
+    send({{QStringLiteral("t"), QStringLiteral("shot")}, {QStringLiteral("file"), file}, {QStringLiteral("ok"), ok}});
+}
+
+void GameLink::runStep(const QString& s)
+{
+    // the --shot harness's steps (main.cpp lists them), each sent at its time by the launcher, for this window
+    static const QMap<QString, int> keys = {{"enter", Qt::Key_Return}, {"u", Qt::Key_U}, {"j", Qt::Key_J},
+                                            {"i", Qt::Key_I}, {"left", Qt::Key_Left}, {"right", Qt::Key_Right},
+                                            {"up", Qt::Key_Up}, {"down", Qt::Key_Down}, {"esc", Qt::Key_Escape}};
+    QQuickWindow* w = window_;
+    if (s.startsWith(QLatin1String("describe:"))) {
+        if (w && w->isVisible())
+            sendLine(Describe(w, s.mid(9)));
+        else
+            sendLine(s.mid(9) + QStringLiteral(": no window"));
+    } else if (s.startsWith(QLatin1String("nav:"))) {
+        if (input_)
+            emit input_->nav(s.mid(4));
+    } else if (s == QLatin1String("front")) {
+        if (w && w->isVisible())
+            QMetaObject::invokeMethod(w, "bringForward");
+    } else if (s == QLatin1String("f11")) {
+        if (w)
+            QMetaObject::invokeMethod(w, "toggleFullScreen");
+    } else if (s == QLatin1String("altenter")) {
+        if (w) {
+            QKeyEvent down(QEvent::KeyPress, Qt::Key_Return, Qt::AltModifier);
+            QKeyEvent up(QEvent::KeyRelease, Qt::Key_Return, Qt::AltModifier);
+            QCoreApplication::sendEvent(w, &down);
+            QCoreApplication::sendEvent(w, &up);
+        }
+    } else if (s.startsWith(QLatin1String("hold:"))) {
+        const QStringList p = s.mid(5).split(':');
+        const int key = keys.value(p.value(0), 0);
+        const int ms = p.value(1).toInt();
+        InputHub* in = input_;
+        if (!in)
+            return;
+        in->keyEvent(key, true, false);
+        for (int r = 500; r < ms; r += 33)
+            QTimer::singleShot(r, Qt::PreciseTimer, in, [in, key] { in->keyEvent(key, true, true); });
+        QTimer::singleShot(ms, Qt::PreciseTimer, in, [in, key] { in->keyEvent(key, false, false); });
+    } else if (s.startsWith(QLatin1String("key:"))) {
+        const int key = keys.value(s.mid(4), 0);
+        InputHub* in = input_;
+        if (!in)
+            return;
+        in->keyEvent(key, true, false);
+        QTimer::singleShot(100, Qt::PreciseTimer, in, [in, key] { in->keyEvent(key, false, false); });
+    } else if (s.startsWith(QLatin1String("vpad:"))) {
+        if (pad_)
+            pad_->press(s.mid(5));
+    } else {
+        // the mouse: move|click|rclick|mdown|mup|wheel : x , y [, n], in the window's own pixels
+        static const QRegularExpression mouseStep(
+            QStringLiteral("^(move|click|rclick|mdown|mup|wheel):(-?\\d+),(-?\\d+)(?:,(-?\\d+))?$"));
+        const QRegularExpressionMatch mm = mouseStep.match(s);
+        if (!mm.hasMatch() || !w)
+            return;
+        const QString what = mm.captured(1);
+        const QPointF at(mm.captured(2).toInt(), mm.captured(3).toInt());
+        const int n = mm.captured(4).isEmpty() ? 1 : mm.captured(4).toInt();
+        QPointer<QQuickWindow> target = w;
+        auto mouse = [target, at](QEvent::Type type, Qt::MouseButton button, Qt::MouseButtons down) {
+            if (target) {
+                QMouseEvent e(type, at, target->mapToGlobal(at), button, down, Qt::NoModifier);
+                QCoreApplication::sendEvent(target, &e);
+            }
+        };
+        mouse(QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+        if (what == QLatin1String("click") || what == QLatin1String("rclick")) {
+            const Qt::MouseButton b = what == QLatin1String("click") ? Qt::LeftButton : Qt::RightButton;
+            QTimer::singleShot(150, this, [mouse, b] { mouse(QEvent::MouseButtonPress, b, b); });
+            QTimer::singleShot(250, this, [mouse, b] { mouse(QEvent::MouseButtonRelease, b, Qt::NoButton); });
+        } else if (what == QLatin1String("mdown")) {
+            QTimer::singleShot(150, this, [mouse] { mouse(QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton); });
+        } else if (what == QLatin1String("mup")) {
+            QTimer::singleShot(150, this, [mouse] { mouse(QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton); });
+        } else if (what == QLatin1String("wheel")) {
+            QTimer::singleShot(150, this, [target, at, n] {
+                if (target) {
+                    QWheelEvent e(at, target->mapToGlobal(at), QPoint(), QPoint(0, 120 * n), Qt::NoButton,
+                                  Qt::NoModifier, Qt::NoScrollPhase, false);
+                    QCoreApplication::sendEvent(target, &e);
+                }
+            });
+        }
+    }
+}
