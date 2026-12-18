@@ -152,6 +152,8 @@ Item {
                     required property string modelData
                     required property int index
                     current: root.row === index
+                    onHovered: root.row = index
+                    onClicked: { root.row = index; root.nav("accept") }
                     label: ({name: "Name", password: "Password", repeat: "Repeat password", remember: "Remember me",
                              submit: root.creating ? "Create account" : "Sign in",
                              toggle: root.creating ? "I already have an account" : "Create a new account"})[modelData]

@@ -10,6 +10,8 @@ Item {
     property bool current: false
     property bool live: false
     property int artRevision: 0
+    signal hovered()
+    signal clicked()
     readonly property string art: game.set ? library.artUrl(game.set) : ""
     readonly property bool showingLive: live && liveView.hasFrame && emu.set === game.set && emu.mode === "preview"
 
@@ -21,6 +23,13 @@ Item {
     Behavior on scale { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
     Behavior on opacity { NumberAnimation { duration: 240 } }
 
+    Hit {
+        anchors.fill: parent
+        z: 3
+        hoverDelay: 120
+        onMoved: card.hovered()
+        onClicked: card.clicked()
+    }
     Rectangle {
         id: glow
         anchors.fill: frame

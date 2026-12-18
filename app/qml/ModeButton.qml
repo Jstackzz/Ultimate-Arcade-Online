@@ -7,6 +7,9 @@ Item {
     property string tag        // a small corner tag: "SOON", "2P"
     property bool current: false
     property bool locked: false
+    property bool clickable: true
+    signal hovered()           // the mouse moved over it
+    signal clicked()           // a left click: A on it
     width: Math.max(Theme.px(190), text.implicitWidth + Theme.px(56))
     height: Theme.px(66)
 
@@ -62,6 +65,12 @@ Item {
             font.weight: Font.Bold
             font.letterSpacing: Theme.px(1)
         }
+    }
+    Hit {
+        anchors.fill: parent
+        enabled: root.clickable
+        onMoved: root.hovered()
+        onClicked: root.clicked()
     }
     scale: root.current ? 1.06 : 1.0
     Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutQuad } }

@@ -51,6 +51,7 @@ Item {
     }
 
     Rectangle { anchors.fill: parent; color: "#b8000000" }
+    MouseBack { modal: true }  // a right click is B: decline
     Rectangle {
         anchors.centerIn: parent
         width: Theme.px(860)
@@ -105,8 +106,18 @@ Item {
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: Theme.px(24)
-                ModeButton { label: "ACCEPT"; current: root.index === 0 }
-                ModeButton { label: "DECLINE"; current: root.index === 1 }
+                ModeButton {
+                    label: "ACCEPT"
+                    current: root.index === 0
+                    onHovered: root.index = 0
+                    onClicked: { root.index = 0; root.nav("accept") }
+                }
+                ModeButton {
+                    label: "DECLINE"
+                    current: root.index === 1
+                    onHovered: root.index = 1
+                    onClicked: { root.index = 1; root.nav("accept") }
+                }
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter

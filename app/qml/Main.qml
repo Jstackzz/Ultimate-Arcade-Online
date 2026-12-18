@@ -47,7 +47,7 @@ Window {
         }
     }
     Component.onCompleted: showDisplay()  // the window shows here (hidden until then): as the settings have it
-    // F11: full screen or a window for the menus (the game's window has its own F11)
+    // F11 or Alt+Enter: full screen or a window for the menus (the game's window has its own)
     function toggleFullScreen() { appSettings.menusFullscreen = !appSettings.menusFullscreen }
     // in front again, as when a game is over or the "back to the launcher" of Alt+Tab
     function comeForward() {
@@ -156,8 +156,8 @@ Window {
         function onLinkStarted(set) {
             previewTimer.stop()
             osk.close()
-            if (win.gameOpen && gameWin.mode !== "link") gameWin.close_()  // the match takes the emulator
-            if (!win.gameOpen) gameWin.open(set, "link")
+            if (win.gameOpen && gameWin.mode !== "link") gameWin.switchTo(set, "link")  // it took the emulator: the window too
+            else if (!win.gameOpen) gameWin.open(set, "link")
         }
         function onLinkParked() {
             if (win.gameOpen && gameWin.mode === "link") win.closeGame()
@@ -189,6 +189,16 @@ Window {
     property bool exiting: false
     function quitApp() { exiting = true; Qt.quit() }
     property int quitIndex: 1
+    // the mouse wheel on a screen: its wheel(-1 up, 1 down) when it has one, else its up and down; sideways, left and right
+    function wheelStep(dy, dx) {
+        const s = stack.currentItem
+        if (!s || osk.visible || quitting || found.visible || inviteCard.visible || updatePrompt.visible) return
+        for (let i = Math.min(3, Math.abs(dy)); i > 0; i--) {
+            if (s.wheel) s.wheel(dy > 0 ? -1 : 1)
+            else s.nav(dy > 0 ? "up" : "down")
+        }
+        for (let i = Math.min(3, Math.abs(dx)); i > 0; i--) s.nav(dx > 0 ? "left" : "right")
+    }
     function quitNav(a) {
         if (a === "left" || a === "right") quitIndex = 1 - quitIndex
         else if (a === "back") quitting = false
@@ -203,7 +213,9 @@ Window {
         anchors.fill: parent
         focus: true
         Keys.onPressed: (e) => {
-            if (e.key === Qt.Key_F11) { win.toggleFullScreen(); e.accepted = true; return }
+            if (e.key === Qt.Key_F11 || ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && (e.modifiers & Qt.AltModifier))) {
+                win.toggleFullScreen(); e.accepted = true; return  // F11 or Alt+Enter
+            }
             if (osk.visible && !input.gameMode && e.text.length > 0 && !/^[\s]$/.test(e.text) &&
                     e.key !== Qt.Key_Escape && e.key !== Qt.Key_Return && e.key !== Qt.Key_Enter) {
                 osk.typed(e.text, e.key)
@@ -223,6 +235,8 @@ Window {
             anchors.fill: parent
             active: !win.gameOpen
         }
+
+        MouseBack { onStepped: (dy, dx) => win.wheelStep(dy, dx) }  // a right click is B, the wheel moves
 
         StackView {
             id: stack
@@ -254,6 +268,10 @@ Window {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             visible: !osk.visible
+            onActivated: (action) => {  // a click on a hint is that button (B only cancels a remapping that waits for a press)
+                if (!input.listening) input.nav(action)
+                else if (action === "back") input.stopListening()
+            }
             items: stack.currentItem && stack.currentItem.prompts ? stack.currentItem.prompts : []
         }
 
@@ -286,6 +304,7 @@ Window {
         InviteCard { id: inviteCard; app: win }  // a lobby invite (PLAYERS ONLINE's): A joins, B declines
         TournamentLink { app: win; screens: stack }                     // brings a tournament's room up (TournamentLink.qml)
         Presence { screens: stack; gameWindow: gameWin }                // tells the server which game the player is in (PLAYERS ONLINE)
+        SearchTraining { app: win; gameWindow: gameWin }                // a search opens its game's Training (Settings, ONLINE)
         Toast { id: toastItem }
         OnScreenKeyboard { id: osk; objectName: "osk" }  // the name: --shot's type: steps
 
@@ -294,6 +313,7 @@ Window {
             anchors.fill: parent
             visible: win.quitting
             color: "#c8000000"
+            MouseBack { modal: true }
             Rectangle {
                 anchors.centerIn: parent
                 width: Theme.px(640)
@@ -315,8 +335,18 @@ Window {
                     Row {
                         anchors.horizontalCenter: parent.horizontalCenter
                         spacing: Theme.px(24)
-                        ModeButton { label: "QUIT"; current: win.quitIndex === 0 }
-                        ModeButton { label: "STAY"; current: win.quitIndex === 1 }
+                        ModeButton {
+                            label: "QUIT"
+                            current: win.quitIndex === 0
+                            onHovered: win.quitIndex = 0
+                            onClicked: { win.quitIndex = 0; win.quitNav("accept") }
+                        }
+                        ModeButton {
+                            label: "STAY"
+                            current: win.quitIndex === 1
+                            onHovered: win.quitIndex = 1
+                            onClicked: { win.quitIndex = 1; win.quitNav("accept") }
+                        }
                     }
                 }
             }

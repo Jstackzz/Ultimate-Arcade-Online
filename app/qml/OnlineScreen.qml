@@ -107,6 +107,8 @@ Item {
                 status: modelData.id === "direct" || root.signedIn ? modelData.status : "SIGN IN TO PLAY"
                 locked: modelData.id !== "direct" && !root.signedIn
                 current: index === root.index
+                onHovered: root.index = index
+                onClicked: { root.index = index; root.nav("accept") }
             }
         }
     }

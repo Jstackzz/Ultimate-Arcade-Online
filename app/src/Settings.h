@@ -28,6 +28,7 @@ class Settings : public QObject {
     Q_PROPERTY(int maxPing READ maxPing WRITE setMaxPing NOTIFY changed)
     Q_PROPERTY(bool searchAgain READ searchAgain WRITE setSearchAgain NOTIFY changed)
     Q_PROPERTY(bool autoAccept READ autoAccept WRITE setAutoAccept NOTIFY changed)
+    Q_PROPERTY(bool trainWhileSearching READ trainWhileSearching WRITE setTrainWhileSearching NOTIFY changed)
     Q_PROPERTY(bool hideIp READ hideIp WRITE setHideIp NOTIFY changed)
     Q_PROPERTY(QString dataDir READ dataDir CONSTANT)
 
@@ -60,6 +61,11 @@ public:
     // and it opens on the same screen as `beside`, the menus' window, when it has no place of its own yet
     Q_INVOKABLE QRect gameWindowPlace(int minWidth, int minHeight, QObject* beside) const;
     Q_INVOKABLE void keepGameWindow(const QRectF& normal);
+    // a hidden window's state (full screen, maximized) back to a plain window's, without showing it. Qt keeps a
+    // window's state while it is hidden: the game's window hidden full screen, then given its windowed place as it
+    // opens again, came back at that place without a frame, Qt still calling it full screen, so asking for full screen
+    // (its opening, F11) changed nothing (GameWindow.qml calls this before it sets the place)
+    Q_INVOKABLE void plainWindowState(QObject* window) const;
     void overrideGameSize(const QSize& v) { gameSizeOverride_ = v; }  // tests (--shot --size)
     bool smooth() const { return s_.value("display/smooth", false).toBool(); }
     void setSmooth(bool v) { put("display/smooth", v); }
@@ -112,6 +118,9 @@ public:
     // a Ranked or Kasual match found is accepted at once (declining it takes B held for a second)
     bool autoAccept() const { return s_.value("online/auto_accept", true).toBool(); }
     void setAutoAccept(bool v) { put("online/auto_accept", v); }
+    // a Ranked or Kasual search puts the player in that game's Training while it waits (SearchTraining.qml)
+    bool trainWhileSearching() const { return s_.value("online/train_while_searching", true).toBool(); }
+    void setTrainWhileSearching(bool v) { put("online/train_while_searching", v); }
     bool hideIp() const { return s_.value("online/hide_ip", false).toBool(); }
     void setHideIp(bool v) { put("online/hide_ip", v); }
     // "remember me": the server's login token (30 days from its last use), empty when none

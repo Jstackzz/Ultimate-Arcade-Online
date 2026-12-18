@@ -3,7 +3,7 @@ import QtQuick.Window
 
 // The game's own top-level window, apart from the launcher's: its own taskbar entry, so Alt+Tab goes between the two.
 // It hosts GameScreen (the picture, the pause menu, the online banners) from the moment a game starts until it ends.
-// Its display follows the games' setting (full screen or a window, F11 switches it); as a window it keeps its own
+// Its display follows the games' setting (full screen or a window, F11 or Alt+Enter switches it); as a window it keeps its own
 // place, apart from the launcher's. Main.qml opens and closes it (open, leave).
 Window {
     id: gw
@@ -41,13 +41,27 @@ Window {
         set = forSet
         mode = forMode
         const r = appSettings.gameWindowPlace(minimumWidth, minimumHeight, app)
+        // a plain window again before its place is set: hidden full screen last time, Qt would still have it full
+        // screen, and it came back at this place without a frame, full screen to Qt, which F11 could not undo
+        appSettings.plainWindowState(gw)
         screen = app.screen
         x = r.x
         y = r.y
         width = r.width
         height = r.height
         loader.active = true
+        settle()
         showDisplay()   // sets visibility, which shows the window (it is hidden until then)
+        bringForward()
+    }
+    // an online match the server set up comes to the window a local game is in (Training while a search waited): the
+    // game's screen changes, the window stays as it is (GameSession::playLink stopped that game for the match's)
+    function switchTo(forSet, forMode) {
+        loader.active = false
+        set = forSet
+        mode = forMode
+        loader.active = true
+        settle()
         bringForward()
     }
     function bringForward() {
@@ -81,17 +95,46 @@ Window {
         else close_()
     }
     // the player went to another window: a local game pauses; an online match cannot, it runs on
-    onActiveChanged: if (!active && visible && screenItem) screenItem.focusLost()
+    // Windows can take the focus away for a moment while the window is shown or goes between full screen and a
+    // window: that is not the player leaving, so a focus lost then counts only if it is still gone once it settles
+    property bool lostWhileSettling: false
+    Timer {
+        id: settleTimer
+        interval: 1500
+        onTriggered: {
+            if (gw.lostWhileSettling && !gw.active && gw.visible && gw.screenItem) gw.screenItem.focusLost()
+            gw.lostWhileSettling = false
+        }
+    }
+    function settle() { lostWhileSettling = false; settleTimer.restart() }
+    onVisibilityChanged: settle()
+    onActiveChanged: {
+        if (active || !visible || !screenItem) return
+        if (settleTimer.running) lostWhileSettling = true
+        else screenItem.focusLost()
+    }
 
     Item {
         anchors.fill: parent
         focus: true
         Keys.onPressed: (e) => {
-            if (e.key === Qt.Key_F11) { gw.toggleFullScreen(); e.accepted = true; return }
+            if (e.key === Qt.Key_F11 || ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) &&
+                                         (e.modifiers & Qt.AltModifier))) {  // F11 or Alt+Enter
+                gw.toggleFullScreen(); e.accepted = true; return
+            }
             if (input.keyEvent(e.key, true, e.isAutoRepeat)) e.accepted = true
         }
         Keys.onReleased: (e) => {
             if (!e.isAutoRepeat && input.keyEvent(e.key, false, false)) e.accepted = true
+        }
+
+        // the pointer is out of the way while the game is played; its menu, the end screen and a rating have it back
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.NoButton
+            hoverEnabled: true
+            cursorShape: gw.screenItem && (gw.screenItem.menuOpen || gw.screenItem.endReason !== "" || online.canRate)
+                         ? Qt.ArrowCursor : Qt.BlankCursor
         }
 
         // GameScreen is drawn with the launcher's scale (Theme.s); this one's own window may be another size, so it

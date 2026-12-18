@@ -2,6 +2,11 @@
 // Training mode: player 1 against a dummy, with the fight kept going by writing the game's RAM after every frame
 // (health, the round clock, MK3's run meter), a dummy the app plays, and a way back to the fighter select.
 //
+// The fighter select: the first controller picks the player's own fighter, then the dummy's on the other side's cursor
+// (random select and the hidden fighters as for a player). Nothing else picks for the dummy: local play holds the
+// select screen's countdown (GameSession's HoldSelectClock). Who is still choosing is read from the game's own select
+// processes (the tables in Training.cpp).
+//
 // Training is the options, as the pause menu shows them and settings.ini keeps them ([training]); Trainer is the
 // game thread's side, made by GameSession for a game in mode "training": it knows where each game keeps what
 // (tools/py's research: the tables in Training.cpp), plays the dummy and writes the RAM.
@@ -31,9 +36,13 @@ class Training : public QObject {
     Q_PROPERTY(int side READ side WRITE setSide NOTIFY changed)  // the player the first controller plays: 0 or 1
     Q_PROPERTY(bool recorded READ recorded NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)  // over the game: "RECORDING 7"
+    // on the fighter select, whose fighter the first controller picks now (Picking): the hint over the game
+    Q_PROPERTY(int picking READ picking NOTIFY pickingChanged)
 
 public:
     enum Dummy { Stand, Crouch, Jump, Block, CrouchBlock, Controller2, Playback, DummyCount };
+    // the fighter select: no fighter select (a fight, or no game), the player's own fighter, the dummy's
+    enum Picking { PickingNone, PickingYours, PickingDummy };
     static constexpr int kRecordFrames = 547;  // 10 s
 
     explicit Training(Settings* settings, QObject* parent = nullptr);
@@ -47,6 +56,7 @@ public:
     int side() const { return side_.load(); }
     bool recorded() const { return recorded_.load(); }
     QString status() const { return status_; }
+    int picking() const { return picking_; }
     QStringList dummyNames() const;
     void setHealth(bool v);
     void setTimer(bool v);
@@ -77,12 +87,14 @@ public:
     void gameSwitchedSides();              // START held: as switchSides, from the game thread
     void gameRecorded(bool any);           // a recording ended: the dummy plays it
     void gameStatus(const QString& text);
+    void gamePicking(int picking);
     // a test's own options, never kept
     void testSet(bool health, bool timer, bool run, int dummy, int side);
 
 signals:
     void changed();
     void statusChanged();
+    void pickingChanged();
 
 private:
     void keep(const char* key, const QVariant& v);
@@ -91,6 +103,7 @@ private:
     std::atomic<int> dummy_{Stand}, side_{0};
     std::atomic<bool> reselect_{false}, record_{false};
     QString status_;
+    int picking_ = PickingNone;
     Test test_;
 };
 
@@ -110,13 +123,15 @@ public:
     void afterFrame();
 
     bool testing() const;
-    // --training-test: plays the whole script; false when stopped
-    bool runTest(const std::atomic<bool>& stop);
+    // --training-test: plays the whole script; false when stopped. gameFrame: what the game loop does after each of
+    // its frames besides afterFrame (HoldSelectClock), so the script's frames are the loop's
+    bool runTest(const std::atomic<bool>& stop, const std::function<void()>& gameFrame);
 
     struct GameRam;
 
 private:
-    uint32_t findClock() const;
+    void scan();  // the process list after a frame: the clock process (clock_), who is choosing a fighter (choosing_)
+    void showPicking();  // whose fighter is picked now, for the hint (Training::picking)
     void backToSelect();
     uint16_t dummyPad(int how);
     void endRecording();
@@ -131,6 +146,10 @@ private:
     std::vector<uint8_t> select_;      // the state at the end of the join
     uint64_t frame_ = 0;
     uint32_t clock_ = 0;               // the clock process (its "All RAM" offset) after the last frame: 0 no fight
+    bool choosing_[2] = {false, false};  // each player still choosing a fighter after the last frame
+    int pickFor_ = -1;                 // the player the first controller picks for (-1: no fighter select)
+    uint16_t held_ = 0;                // the first controller's buttons down when pickFor_ changed, until let go
+    int picking_ = Training::PickingNone;
     int startHeld_ = 0;                // frames START has been down
     bool matchOn_ = false;             // the join left a match on (the battle number 1)
     int overFrames_ = 0;               // frames the battle number has been another

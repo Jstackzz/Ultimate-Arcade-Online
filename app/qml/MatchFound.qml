@@ -45,6 +45,7 @@ Item {
     }
 
     Rectangle { anchors.fill: parent; color: "#d8000000" }
+    MouseBack { modal: true }  // a right click is B: the same hold to decline
     Rectangle {
         anchors.centerIn: parent
         width: Theme.px(860)
@@ -107,6 +108,7 @@ Item {
                 visible: !root.auto
                 label: "ACCEPT"
                 current: true
+                onClicked: root.nav("accept")
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -117,31 +119,45 @@ Item {
                 font.weight: Font.Bold
                 font.letterSpacing: Theme.px(2)
             }
-            // declining: B held, the bar fills
-            Column {
+            // declining: B held, or the mouse pressed and held here (the same bar), the bar fills
+            Item {
                 anchors.horizontalCenter: parent.horizontalCenter
-                spacing: Theme.px(8)
-                Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: root.holding ? "DECLINING..." : "HOLD B TO DECLINE"
-                    color: root.holding ? Theme.bad : Theme.faint
-                    font.family: Theme.font
-                    font.pixelSize: Theme.px(18)
-                    font.weight: Font.DemiBold
-                    font.letterSpacing: Theme.px(2)
+                width: declineCol.width
+                height: declineCol.height
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -Theme.px(14)
+                    cursorShape: Qt.PointingHandCursor
+                    onPressed: if (!root.holding) root.beginHold()
+                    onReleased: root.endHold()
+                    onCanceled: root.endHold()
+                    onExited: if (pressed) root.endHold()
                 }
-                Rectangle {
-                    width: Theme.px(300)
-                    height: Theme.px(8)
-                    radius: height / 2
-                    color: "#1a1412"
-                    border.color: Theme.line
-                    border.width: 1
+                Column {
+                    id: declineCol
+                    spacing: Theme.px(8)
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: root.holding ? "DECLINING..." : "HOLD B, OR HOLD THE MOUSE HERE, TO DECLINE"
+                        color: root.holding ? Theme.bad : Theme.faint
+                        font.family: Theme.font
+                        font.pixelSize: Theme.px(18)
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: Theme.px(2)
+                    }
                     Rectangle {
-                        width: parent.width * root.hold
-                        height: parent.height
-                        radius: parent.radius
-                        color: Theme.bad
+                        width: Theme.px(300)
+                        height: Theme.px(8)
+                        radius: height / 2
+                        color: "#1a1412"
+                        border.color: Theme.line
+                        border.width: 1
+                        Rectangle {
+                            width: parent.width * root.hold
+                            height: parent.height
+                            radius: parent.radius
+                            color: Theme.bad
+                        }
                     }
                 }
             }

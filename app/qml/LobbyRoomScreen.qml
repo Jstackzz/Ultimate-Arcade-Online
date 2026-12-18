@@ -320,6 +320,8 @@ Item {
                 required property int index
                 label: modelData
                 current: index === root.index
+                onHovered: root.index = index
+                onClicked: { root.index = index; root.nav("accept") }
                 // Ready waits for the game to be back from the last match (played or watched)
                 locked: modelData === "READY" && (online.gameBusy || root.inMatch)
             }

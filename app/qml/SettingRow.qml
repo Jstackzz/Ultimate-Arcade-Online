@@ -22,6 +22,8 @@ Item {
     property string waitText: ""
     signal changed(int delta)
     signal activated()
+    signal hovered()    // the mouse moved over the line: the screen makes it the current one
+    signal clicked()    // a left click on it: the screen does what A does on it (its arrows and slider act at once)
 
     width: parent ? parent.width : Theme.px(1100)
     height: Theme.px(compact ? 58 : 70)
@@ -32,6 +34,11 @@ Item {
         color: root.current ? "#2a1714" : "transparent"
         border.color: root.current ? Theme.gold : "transparent"
         border.width: Theme.px(2)
+    }
+    Hit {
+        anchors.fill: parent
+        onMoved: root.hovered()
+        onClicked: root.clicked()
     }
     Text {
         anchors.left: parent.left
@@ -138,6 +145,12 @@ Item {
             color: root.current ? Theme.gold : "transparent"
             font.pixelSize: Theme.px(18)
             anchors.verticalCenter: parent.verticalCenter
+            Hit {
+                anchors.fill: parent
+                anchors.margins: -Theme.px(12)
+                onMoved: root.hovered()
+                onClicked: { root.hovered(); root.nav("left") }
+            }
         }
         Item {
             visible: root.kind === "slider"
@@ -145,6 +158,17 @@ Item {
             height: Theme.px(12)
             anchors.verticalCenter: parent.verticalCenter
             Rectangle { anchors.fill: parent; radius: height / 2; color: "#2b2420" }
+            // a click sets the level there, in the steps of left and right
+            Hit {
+                anchors.fill: parent
+                anchors.topMargin: -Theme.px(14)
+                anchors.bottomMargin: -Theme.px(14)
+                onMoved: root.hovered()
+                onClicked: (m) => {
+                    root.hovered()
+                    root.changed(Math.round((Math.max(0, Math.min(1, m.x / width)) * 100 - root.amount) / 5))
+                }
+            }
             Rectangle {
                 width: parent.width * root.amount / 100
                 height: parent.height
@@ -176,6 +200,12 @@ Item {
             color: root.current ? Theme.gold : "transparent"
             font.pixelSize: Theme.px(18)
             anchors.verticalCenter: parent.verticalCenter
+            Hit {
+                anchors.fill: parent
+                anchors.margins: -Theme.px(12)
+                onMoved: root.hovered()
+                onClicked: { root.hovered(); root.nav("right") }
+            }
         }
     }
 

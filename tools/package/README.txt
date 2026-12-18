@@ -41,7 +41,8 @@ CONTROLS
   Pause               BACK / VIEW                Esc
 
 In the menus: d-pad or arrows to move, A or Enter to choose, B or Esc to go back, LB / RB (Q / E) to change game or
-tab, Y (Tab) for settings.
+tab, Y (Tab) for settings. The mouse works too: point and click, the wheel to scroll, a right click to go back, and the
+hints at the bottom of the screen are buttons.
 
 Settings, CONTROLS changes the buttons, for each player: choose an action, press A, then the button or key you want
 for it (one already in use trades places). RESET TO DEFAULTS brings back the table above.
@@ -51,14 +52,17 @@ launcher's monitor, and has its own taskbar entry: Alt+Tab goes back to the laun
 online and so on. A game you play alone (Arcade, Versus, Training) pauses when you leave its window; an online match
 cannot, so it keeps running. Closing the game's window quits a game you play alone to the menu; in an online match
 it opens the pause menu, where you can leave. When the game is over its window closes and the launcher comes forward.
-Settings, DISPLAY changes the launcher (Menus) and the game (Games) between full screen and a window, and F11 switches
-the window you are in. A game in a window remembers its own place.
+Settings, DISPLAY changes the launcher (Menus) and the game (Games) between full screen and a window, and F11 or
+Alt+Enter switches the window you are in. A game in a window remembers its own place.
 
 Local play: ARCADE for one player, VERSUS for two controllers. START puts in the credits and joins.
 
 TRAINING: you against a dummy, with health refilled and the round clock held. The pause menu sets what the dummy
 does (stand, crouch, jump, block, a second controller, or play back what you recorded), switches sides, and goes back
-to the fighter select.
+to the fighter select. At the fighter select you pick your fighter, then the dummy's.
+
+While a Ranked or Kasual search runs, you wait in that game's Training; the match found starts in the same window.
+CANCEL SEARCH in the pause menu stops the search and keeps you training (Settings, ONLINE turns this off).
 
 UPDATES: when a newer version is out, the app offers it as it starts. A updates (it downloads, replaces its own files
 and starts again; your roms folder, settings and sign-in stay), B is later.

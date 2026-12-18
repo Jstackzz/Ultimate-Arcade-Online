@@ -134,6 +134,8 @@ Item {
                         required property string modelData
                         required property int index
                         current: root.row === index
+                        onHovered: root.row = index
+                        onClicked: { root.row = index; root.nav("accept") }
                         label: modelData
                         kind: "action"
                     }
@@ -155,6 +157,8 @@ Item {
                         required property var modelData
                         required property int index
                         current: root.row === index + root.actions
+                        onHovered: root.row = index + root.actions
+                        onClicked: { root.row = index + root.actions; root.nav("accept") }
                         label: (modelData.locked ? "🔒 " : "") + modelData.name +
                                (modelData.koth ? "   ♛ KING OF THE HILL" : "")
                         kind: "info"

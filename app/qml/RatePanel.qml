@@ -50,6 +50,7 @@ Rectangle {
                 font.pixelSize: Theme.px(46)
                 font.weight: Font.Black
                 anchors.verticalCenter: parent.verticalCenter
+                Hit { anchors.fill: parent; anchors.margins: -Theme.px(10); onClicked: root.nav("left") }
             }
             GoldText {
                 text: String(root.score)
@@ -64,6 +65,7 @@ Rectangle {
                 font.pixelSize: Theme.px(46)
                 font.weight: Font.Black
                 anchors.verticalCenter: parent.verticalCenter
+                Hit { anchors.fill: parent; anchors.margins: -Theme.px(10); onClicked: root.nav("right") }
             }
         }
         Row {
@@ -77,6 +79,7 @@ Rectangle {
                 font.pixelSize: Theme.px(19)
                 font.weight: Font.Bold
                 anchors.verticalCenter: parent.verticalCenter
+                Hit { anchors.fill: parent; anchors.leftMargin: -Theme.px(40); onClicked: root.nav("accept") }
             }
             Item { width: Theme.px(16); height: 1 }
             ButtonGlyph { action: "back"; size: Theme.px(30); anchors.verticalCenter: parent.verticalCenter }
@@ -87,6 +90,7 @@ Rectangle {
                 font.pixelSize: Theme.px(19)
                 font.weight: Font.Bold
                 anchors.verticalCenter: parent.verticalCenter
+                Hit { anchors.fill: parent; anchors.leftMargin: -Theme.px(40); onClicked: root.nav("back") }
             }
             Item { width: Theme.px(16); height: 1 }
             Text {

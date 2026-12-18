@@ -256,6 +256,10 @@ Item {
                             font.weight: Font.Bold
                             font.letterSpacing: Theme.px(2)
                         }
+                        Hit {
+                            anchors.fill: parent
+                            onClicked: root.page = parent.modelData
+                        }
                     }
                 }
                 ButtonGlyph { action: "tabRight"; size: Theme.px(30); anchors.verticalCenter: parent.verticalCenter }
@@ -423,6 +427,7 @@ Item {
                 visible: root.confirmLeave
                 anchors.fill: parent
                 color: "#e8000000"
+                MouseBack { modal: true }
                 Column {
                     anchors.centerIn: parent
                     spacing: Theme.px(26)
@@ -445,8 +450,18 @@ Item {
                     Row {
                         anchors.horizontalCenter: parent.horizontalCenter
                         spacing: Theme.px(24)
-                        ModeButton { label: "LEAVE"; current: root.confirmIndex === 0 }
-                        ModeButton { label: "STAY"; current: root.confirmIndex === 1 }
+                        ModeButton {
+                            label: "LEAVE"
+                            current: root.confirmIndex === 0
+                            onHovered: root.confirmIndex = 0
+                            onClicked: { root.confirmIndex = 0; root.nav("accept") }
+                        }
+                        ModeButton {
+                            label: "STAY"
+                            current: root.confirmIndex === 1
+                            onHovered: root.confirmIndex = 1
+                            onClicked: { root.confirmIndex = 1; root.nav("accept") }
+                        }
                     }
                 }
             }
@@ -515,6 +530,8 @@ Item {
                 required property int index
                 label: modelData
                 current: index === root.index && !root.confirmLeave
+                onHovered: if (!root.confirmLeave) root.index = index
+                onClicked: { if (root.confirmLeave) return; root.index = index; root.nav("accept") }
                 locked: modelData === "START" && !root.tour.canStart
             }
         }

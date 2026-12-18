@@ -4,8 +4,9 @@ import MKArcade.Native
 
 // A game being played, in the game's own window (GameWindow.qml): the picture in the arcade monitor's shape, a pause
 // menu (BACK / VIEW or Esc), and online the connection's state and ping. Training's pause menu has its options (the
-// training object, Training.h). A lobby match being watched (emu.watching) plays here too: the WATCHING banner, how far
-// a late viewer has caught up, and a pause menu to stop watching; nothing pressed goes into it.
+// training object, Training.h), and its fighter select says whose fighter is picked. A lobby match being watched
+// (emu.watching) plays here too: the WATCHING banner, how far a late viewer has caught up, and a pause menu to stop
+// watching; nothing pressed goes into it.
 Item {
     id: root
     property var app
@@ -28,12 +29,16 @@ Item {
     readonly property bool catchingUp: watching && emu.netStatus === "Catching up" && endReason === "" && !linkOver
     readonly property bool isTraining: mode === "training"
     readonly property bool hasRun: set.indexOf("mk3") === 0 || set.indexOf("umk3") === 0
+    // a Ranked or Kasual search runs while a local game plays (SearchOverlay): its match found pauses the game
+    readonly property bool matchUp: !net && search.matchUp
+    readonly property var searchItems: !net && search.searching
+        ? [{id: "cancelSearch", label: "CANCEL SEARCH", help: "Stop looking for an opponent. The game goes on."}] : []
     // each: what choose does, its words, and for Training's options how they stand and a line about them
     readonly property var menuItems: watching ? [{id: "resume", label: "RESUME"}, {id: "leave", label: "STOP WATCHING"}]
                                                     .concat(online.lobby.id ? [{id: "lobby", label: "LEAVE THE LOBBY"}] : [])
         : net ? [{id: "resume", label: "RESUME"}, {id: "leave", label: "LEAVE MATCH"}]
-        : !isTraining ? [{id: "resume", label: "RESUME"}, {id: "restart", label: "RESTART"},
-                         {id: "leave", label: "QUIT TO MENU"}]
+        : !isTraining ? [{id: "resume", label: "RESUME"}, {id: "restart", label: "RESTART"}].concat(searchItems)
+                        .concat([{id: "leave", label: "QUIT TO MENU"}])
         : [{id: "resume", label: "RESUME"},
            {id: "health", label: "HEALTH REFILL", value: training.health ? "ON" : "OFF",
             help: "Both health bars stay full, so the round never ends."},
@@ -50,19 +55,22 @@ Item {
            {id: "record", label: training.status !== "" ? "STOP RECORDING" : "RECORD THE DUMMY",
             help: "You play the dummy for up to 10 seconds; then it repeats that. Pause to stop sooner."},
            {id: "side", label: "SWITCH SIDES", value: "YOU: PLAYER " + (training.side + 1),
-            help: "Play the other fighter (to pick the dummy's fighter, or train from the right). Holding START does it too."},
-           {id: "select", label: "BACK TO FIGHTER SELECT", help: "Pick fighters again; the next fight is on another stage."},
-           {id: "leave", label: "QUIT TO MENU"}])
+            help: "Play the other fighter, to train from the right. Holding START does it too."},
+           {id: "select", label: "BACK TO FIGHTER SELECT",
+            help: "Pick your fighter, then the dummy's; the next fight is on another stage."}])
+          .concat(searchItems).concat([{id: "leave", label: "QUIT TO MENU"}])
+    onMenuItemsChanged: menuIndex = Math.max(0, Math.min(menuIndex, menuItems.length - 1))
     readonly property var prompts: []
 
     // the controllers and keys are the game's while its window is the one in front, its menu is closed and no end
     // screen shows; otherwise the launcher has them (online, the game runs on with no input from this PC)
     // (a watched match takes nothing from them: its buttons are this screen's, for its pause menu and the rating)
-    function syncInput() { input.gameMode = windowActive && !menuOpen && endReason === "" && !watching }
-    onMenuOpenChanged: { if (!net) emu.setPaused(menuOpen); syncInput() }
+    function syncInput() { input.gameMode = windowActive && !menuOpen && endReason === "" && !watching && !matchUp }
+    onMenuOpenChanged: { if (!net) emu.setPaused(menuOpen || matchUp); syncInput() }
+    onMatchUpChanged: { if (!net) emu.setPaused(menuOpen || matchUp); syncInput() }
     onWindowActiveChanged: syncInput()
     onWatchingChanged: syncInput()
-    Component.onCompleted: syncInput()
+    Component.onCompleted: { if (matchUp) emu.setPaused(true); syncInput() }
     Component.onDestruction: input.gameMode = false
     // the player went to another window: a local game pauses (the CPU must not play on); online cannot pause
     function focusLost() {
@@ -102,6 +110,7 @@ Item {
         else if (item === "lobby") { online.leaveLobby(); app.leaveGame() }
         else if (item === "select") { menuOpen = false; training.backToSelect() }
         else if (item === "record") { menuOpen = false; training.record() }
+        else if (item === "cancelSearch") { menuOpen = false; online.cancelSearch() }
         else change(item, 1)
     }
     // Training's options: accept and right go on to the next, left back
@@ -113,6 +122,7 @@ Item {
         else if (item === "side") training.switchSides()
     }
     function nav(a) {
+        if (!net && search.nav(a)) return     // a match found over a local game: its card's
         if (!menuOpen && rate.nav(a)) return  // King of the Hill: the watched win's rating, while it is open
         if (endReason !== "") { if (a === "accept" || a === "back" || a === "start") app.leaveGame(); return }
         if (waiting && a === "back") { leave(); return }
@@ -195,6 +205,71 @@ Item {
             running: true
             PauseAnimation { duration: 7000 }
             NumberAnimation { to: 0; duration: 800 }
+        }
+    }
+
+    // Training's fighter select: whose fighter the controller picks now (the player's own, then the dummy's), over
+    // that player's side of the screen, and the games' random select (MK1 has none)
+    Rectangle {
+        id: pickHint
+        readonly property bool yours: training.picking === 1
+        readonly property int player: yours ? training.side : 1 - training.side
+        visible: root.isTraining && training.picking !== 0 && !root.menuOpen && root.endReason === ""
+        anchors.top: parent.top
+        anchors.topMargin: Theme.px(16)
+        x: player === 0 ? Theme.px(24) : parent.width - width - Theme.px(24)
+        width: pickRow.implicitWidth + Theme.px(36)
+        height: Theme.px(52)
+        radius: Theme.px(8)
+        color: "#e0100c0b"
+        border.color: Theme.gold
+        border.width: Theme.px(2)
+        Row {
+            id: pickRow
+            anchors.centerIn: parent
+            spacing: Theme.px(12)
+            Text {
+                text: "PLAYER " + (pickHint.player + 1)
+                color: Theme.gold
+                font.family: Theme.font
+                font.pixelSize: Theme.px(20)
+                font.weight: Font.Bold
+                font.letterSpacing: Theme.px(2)
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                text: pickHint.yours ? "PICK YOUR FIGHTER" : "PICK THE DUMMY'S FIGHTER"
+                color: Theme.text
+                font.family: Theme.font
+                font.pixelSize: Theme.px(22)
+                font.weight: Font.Black
+                font.letterSpacing: Theme.px(2)
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                visible: root.set !== "mk"
+                text: "·   UP +"
+                color: Theme.dim
+                font.family: Theme.font
+                font.pixelSize: Theme.px(18)
+                font.weight: Font.DemiBold
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            ButtonGlyph {
+                visible: root.set !== "mk"
+                action: "start"
+                size: Theme.px(28)
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                visible: root.set !== "mk"
+                text: "RANDOM"
+                color: Theme.dim
+                font.family: Theme.font
+                font.pixelSize: Theme.px(18)
+                font.weight: Font.DemiBold
+                anchors.verticalCenter: parent.verticalCenter
+            }
         }
     }
 
@@ -401,6 +476,14 @@ Item {
         anchors.fill: parent
         visible: root.menuOpen
         color: "#b8000000"
+        // the mouse: a right click is B (closes the menu), the wheel moves in it; the rest stays out of the game's way
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            hoverEnabled: true
+            onPressed: (m) => { if (m.button === Qt.RightButton) root.nav("back") }
+            onWheel: (w) => { if (w.angleDelta.y !== 0) root.nav(w.angleDelta.y > 0 ? "up" : "down"); w.accepted = true }
+        }
         Rectangle {
             anchors.centerIn: parent
             width: Theme.px(root.isTraining ? 700 : 560)
@@ -430,6 +513,8 @@ Item {
                         width: Theme.px(root.isTraining ? 600 : 420)
                         label: modelData.label + (modelData.value !== undefined ? ":   " + modelData.value : "")
                         current: index === root.menuIndex
+                        onHovered: root.menuIndex = index
+                        onClicked: { root.menuIndex = index; root.nav("accept") }
                     }
                 }
                 // Training: a line about the option under the cursor
@@ -449,6 +534,9 @@ Item {
             }
         }
     }
+
+    // a Ranked or Kasual search over a local game: SEARCHING and how to cancel, then MATCH FOUND (SearchOverlay.qml)
+    SearchOverlay { id: search; visible: !root.net }
 
     // King of the Hill: the spectators rate the win they just watched (a few seconds)
     RatePanel {

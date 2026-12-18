@@ -143,6 +143,8 @@ Item {
                     choice: root.sizeChoice
                     compact: true
                     onChanged: (d) => { root.row = 0; root.change(d) }
+                    onHovered: root.row = 0
+                    onClicked: { root.row = 0; root.nav("accept") }
                 }
                 SettingRow {
                     current: root.row === 1
@@ -152,6 +154,8 @@ Item {
                     choice: root.formatChoice
                     compact: true
                     onChanged: (d) => { root.row = 1; root.change(d) }
+                    onHovered: root.row = 1
+                    onClicked: { root.row = 1; root.nav("accept") }
                 }
                 SettingRow {
                     current: root.row === 2
@@ -161,6 +165,8 @@ Item {
                     choice: root.privateChoice
                     compact: true
                     onChanged: (d) => { root.row = 2; root.change(d) }
+                    onHovered: root.row = 2
+                    onClicked: { root.row = 2; root.nav("accept") }
                 }
                 Repeater {
                     model: ["Make the tournament", "Quick join: the one nearest to full", "Join by code"]
@@ -168,6 +174,8 @@ Item {
                         required property string modelData
                         required property int index
                         current: root.row === index + 3
+                        onHovered: root.row = index + 3
+                        onClicked: { root.row = index + 3; root.nav("accept") }
                         label: modelData
                         kind: "action"
                         compact: true
@@ -191,6 +199,8 @@ Item {
                         required property var modelData
                         required property int index
                         current: root.row === index + root.actions
+                        onHovered: root.row = index + root.actions
+                        onClicked: { root.row = index + root.actions; root.nav("accept") }
                         label: (modelData.locked ? "🔒 " : "") + modelData.name
                         kind: "info"
                         compact: true

@@ -543,13 +543,14 @@ Preroll RunPreroll(EmuCore& core, const QString& set, bool join, std::optional<u
     return r;
 }
 
-// The fighter select's countdown, held in local play, so only a player picks. Each game runs its select screen (also
-// a continue's or a challenger's) from a "master" process that sleeps 3 frames a tick for 0x140 ticks (17.5 s; no
-// timer is shown), then picks the fighter under each cursor still choosing. The ticks are the process's saved A11, at
-// its block + 0x60 (32 bits); the games write 0x140 there themselves when a random select starts. The process is the
-// one whose saved A7 (block + 0xE0) is the countdown loop's return address. Process blocks are linked from a list head
-// by their first 32 bits; all addresses are the TMS34010's bit addresses. For these ROM revisions: MK1 5.0, MK2 3.1,
-// MK3 2.1, UMK3 1.2 (the sets' own; others find no such process, and their countdown runs as the arcade's did).
+// The fighter select's countdown, held in local play, so only a player picks (in Training the player picks the
+// dummy's fighter too, with the same controller: Trainer::pads). Each game runs its select screen (also a continue's
+// or a challenger's) from a "master" process that sleeps 3 frames a tick for 0x140 ticks (17.5 s; no timer is shown),
+// then picks the fighter under each cursor still choosing. The ticks are the process's saved A11, at its block + 0x60
+// (32 bits); the games write 0x140 there themselves when a random select starts. The process is the one whose saved
+// A7 (block + 0xE0) is the countdown loop's return address. Process blocks are linked from a list head by their first
+// 32 bits; all addresses are the TMS34010's bit addresses. For these ROM revisions: MK1 5.0, MK2 3.1, MK3 2.1, UMK3
+// 1.2 (the sets' own; others find no such process, and their countdown runs as the arcade's did).
 struct SelectClock {
     const char* set;
     uint32_t head;  // the active process list's head
@@ -1171,8 +1172,10 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
             emit netChanged();
         });
     }
+    const SelectClock* selectClock = preview ? nullptr : SelectClockFor(set);  // only a player picks (SelectClock)
     // Training (Training.h): the select screen the join ended on is kept for "back to fighter select", where the
-    // next fight gets a new random stage; a --training-test plays its script here and the game stops
+    // next fight gets a new random stage; a --training-test plays its script here (its frames as the loop's below,
+    // the countdown held) and the game stops
     std::unique_ptr<Trainer> trainer;
     if (training && !stop_.load()) {
         trainer = std::make_unique<Trainer>(core, set, [&] {
@@ -1181,7 +1184,7 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
         });
         trainer->joined();
         if (trainer->testing()) {
-            if (trainer->runTest(stop_))
+            if (trainer->runTest(stop_, [&] { HoldSelectClock(core, selectClock); }))
                 post([this, generation] {
                     if (generation == generation_.load())
                         emit ended(QStringLiteral("test finished"));
@@ -1266,7 +1269,6 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
 
     // local Versus: a random stage, held for a second from the first START (StageRam); Arcade keeps the game's ladder
     const StageRam* localStage = versus ? stageRam : nullptr;
-    const SelectClock* selectClock = preview ? nullptr : SelectClockFor(set);  // only a player picks (SelectClock)
     uint16_t localStageValue = 0;
     uint64_t localStageUntil = 0;
     bool localStageHeld = false;

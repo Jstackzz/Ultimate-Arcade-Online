@@ -32,6 +32,13 @@ Item {
         onTriggered: root.nextPreview()
     }
 
+    // a click anywhere is PRESS START
+    MouseArea {
+        anchors.fill: parent
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.nav("accept")
+    }
+
     Column {
         anchors.centerIn: parent
         anchors.verticalCenterOffset: -Theme.px(40)

@@ -74,6 +74,8 @@ Item {
                 SettingRow {
                     required property int index
                     current: root.row === index
+                    onHovered: root.row = index
+                    onClicked: { root.row = index; root.nav("accept") }
                     label: ["Role", "Your port", "Other player's address", "Input delay", "Start"][index]
                     kind: ["choice", "text", "text", "choice", "action"][index]
                     values: index === 0 ? ["Host (player 1)", "Join (player 2)"]

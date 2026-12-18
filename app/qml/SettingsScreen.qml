@@ -9,6 +9,16 @@ Item {
     property var app
     property int tab: 0
     property int row: 0
+    // a page longer than the room above the prompt bar scrolls to keep its chosen line in sight
+    onRowChanged: showRow()
+    onTabChanged: rowsFlick.contentY = 0
+    function showRow() {
+        const it = list.itemAt(row)
+        if (!it) return
+        if (it.y < rowsFlick.contentY) rowsFlick.contentY = it.y
+        else if (it.y + it.height > rowsFlick.contentY + rowsFlick.height)
+            rowsFlick.contentY = it.y + it.height - rowsFlick.height
+    }
     property int ctlPlayer: 0      // CONTROLS: whose buttons are shown (0, 1)
     property int listenAction: -1  // CONTROLS: the action waiting for a press
     readonly property var tabs: ["DISPLAY", "SOUND", "CONTROLS", "ONLINE", "LIBRARY"]
@@ -71,6 +81,8 @@ Item {
              get: () => appSettings.searchAgain ? 1 : 0, set: (i) => appSettings.searchAgain = i === 1},
             {label: "Accept matches automatically", kind: "choice", values: ["No", "Yes"],
              get: () => appSettings.autoAccept ? 1 : 0, set: (i) => appSettings.autoAccept = i === 1},
+            {label: "Training while searching", kind: "choice", values: ["No", "Yes"],
+             get: () => appSettings.trainWhileSearching ? 1 : 0, set: (i) => appSettings.trainWhileSearching = i === 1},
             {label: "Hide my IP address from opponents", kind: "choice", values: ["No", "Yes (through the server)"],
              get: () => appSettings.hideIp ? 1 : 0, set: (i) => appSettings.hideIp = i === 1},
             {label: "Input delay", kind: "choice", values: ["0 frames", "1 frame", "2 frames", "3 frames", "4 frames", "5 frames", "6 frames"],
@@ -92,9 +104,11 @@ Item {
     ]
     readonly property var rows: rowsByTab[tab]
 
+    function setTab(i) { tab = (i + tabs.length) % tabs.length; row = 0 }
     function nav(a) {
-        if (a === "tabLeft") { tab = (tab + tabs.length - 1) % tabs.length; row = 0; return }
-        if (a === "tabRight") { tab = (tab + 1) % tabs.length; row = 0; return }
+        if (a === "tabLeft") { setTab(tab - 1); return }
+        if (a === "tabRight") { setTab(tab + 1); return }
+        if (input.listening) return  // (the mouse's: the hub keeps the controller's from the menus while a press is waited for)
         if (a === "back") { app.pop(); return }
         if (a === "up") { row = (row + rows.length - 1) % rows.length; return }
         if (a === "down") { row = (row + 1) % rows.length; return }
@@ -156,6 +170,10 @@ Item {
                         font.weight: Font.Bold
                         font.letterSpacing: Theme.px(2)
                     }
+                    Hit {
+                        anchors.fill: parent
+                        onClicked: root.setTab(parent.index)
+                    }
                 }
             }
             ButtonGlyph { action: "tabRight"; size: Theme.px(34); anchors.verticalCenter: parent.verticalCenter }
@@ -197,14 +215,20 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         y: Theme.px(330)
         width: Theme.px(1500)
-        height: rowsColumn.implicitHeight + Theme.px(50)
+        height: Math.min(rowsColumn.implicitHeight + Theme.px(50), root.height - y - Theme.px(100))
         radius: Theme.px(12)
         color: "#e0110d0c"
         border.color: Theme.line
+        Flickable {
+            id: rowsFlick
+            anchors.fill: parent
+            anchors.margins: Theme.px(25)
+            contentHeight: rowsColumn.implicitHeight
+            interactive: false   // the wheel and the d-pad move the chosen line; showRow() scrolls to it
+            clip: true
         Column {
             id: rowsColumn
-            anchors.centerIn: parent
-            width: parent.width - Theme.px(50)
+            width: rowsFlick.width
             spacing: Theme.px(6)
             Repeater {
                 id: list
@@ -247,6 +271,8 @@ Item {
                         waiting: modelData.kind === "binding" && input.listening && root.listenAction === modelData.action
                         waitText: input.listenNote !== "" ? input.listenNote.toUpperCase()
                                   : "PRESS A BUTTON" + (root.ctlPlayer === 0 ? " OR A KEY" : "") + "..."
+                        onHovered: root.row = index
+                        onClicked: { root.row = index; root.nav("accept") }
                         label: modelData.label
                         kind: modelData.kind
                         values: modelData.values || []
@@ -266,6 +292,7 @@ Item {
                     }
                 }
             }
+        }
         }
     }
 }

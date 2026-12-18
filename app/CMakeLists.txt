@@ -50,13 +50,16 @@ qt_add_executable(MKArcade WIN32
     src/online/UdpRendezvous.cpp src/online/UdpRendezvous.h
     src/online/WinUtil.cpp src/online/WinUtil.h)
 
-set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/Theme.qml qml/MousePos.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(MKArcade
     URI MKArcade
     VERSION 1.0
     QML_FILES
         qml/Main.qml
         qml/Theme.qml
+        qml/MousePos.qml
+        qml/Hit.qml
+        qml/MouseBack.qml
         qml/Background.qml
         qml/Backdrop.qml
         qml/ButtonGlyph.qml
@@ -92,7 +95,9 @@ qt_add_qml_module(MKArcade
         qml/TournamentLink.qml
         qml/TournamentBracket.qml
         qml/BracketMatch.qml
-        qml/RatePanel.qml)
+        qml/RatePanel.qml
+        qml/SearchTraining.qml
+        qml/SearchOverlay.qml)
 
 target_link_libraries(MKArcade PRIVATE
     Qt6::Quick Qt6::QuickControls2 Qt6::Gui Qt6::Network

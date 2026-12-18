@@ -168,6 +168,14 @@ void Settings::keepGameWindow(const QRectF& normal)
     s_.sync();
 }
 
+void Settings::plainWindowState(QObject* window) const
+{
+    // hidden, a full screen window's state going back restores its saved style and place without showing it
+    auto* w = qobject_cast<QWindow*>(window);
+    if (w && !w->isVisible() && w->windowStates() != Qt::WindowNoState)
+        w->setWindowStates(Qt::WindowNoState);
+}
+
 QString Settings::playerName() const
 {
     QString n = s_.value("online/name").toString();

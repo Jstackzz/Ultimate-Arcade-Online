@@ -61,15 +61,23 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QMap>
+#include <QMouseEvent>
+#include <QWheelEvent>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QWindow>
 #include <QScreen>
 #include <QTimer>
 
+#include <algorithm>
 #include <cstdio>
+#include <functional>
+#include <memory>
+#include <vector>
 
 static int NetTest(QGuiApplication& app, const QStringList& args)
 {
@@ -302,15 +310,43 @@ int main(int argc, char* argv[])
         };
         // steps: menu buttons (accept, down...), "wait:<ms>", keys a player presses in a game ("key:enter", "key:u":
         // pressed for a tenth of a second, as the keyboard would; "hold:esc:1200" held that long; "key:esc" the pause menu; "key:f11" switches full
-        // screen as F11 does), "type:<text>" (typed into the on-screen keyboard, as a keyboard does) and
+        // screen as F11 does; "key:altenter" is Alt+Enter as the keyboard gives it to the window the player is in),
+        // "type:<text>" (typed into the on-screen keyboard, as a keyboard does) and
         // "snap:<name>" (a picture now, out-<name>.png beside the last one), "focus:launcher" and "focus:game" (that
-        // window is brought forward and made the active one, as Alt+Tab would; both windows' states are printed)
-        const QStringList steps = arg("--nav", "").split(',', Qt::SkipEmptyParts);
+        // window is brought forward and made the active one, as Alt+Tab would; both windows' states are printed), and the
+        // mouse, in the window's own pixels, as real QMouseEvents and QWheelEvents sent to the window: "move:x,y",
+        // "click:x,y" (the pointer moves there, then a press and a release), "rclick:x,y", "mdown:x,y" and "mup:x,y" (a
+        // press held across a wait:, as MATCH FOUND's decline wants), "wheel:x,y,n" (n notches, positive up); a g in front
+        // ("gclick:x,y") is for the game's window
+        // (a comma before a digit belongs to a mouse step's x,y)
+        const QStringList steps = arg("--nav", "").split(QRegularExpression(QStringLiteral(",(?!-?\\d)")), Qt::SkipEmptyParts);
         const int wait = arg("--wait", "4000").toInt();
         static const QMap<QString, int> keys = {{"enter", Qt::Key_Return}, {"u", Qt::Key_U}, {"j", Qt::Key_J},
                                                 {"i", Qt::Key_I}, {"left", Qt::Key_Left}, {"right", Qt::Key_Right},
                                                 {"up", Qt::Key_Up}, {"down", Qt::Key_Down},
                                                 {"esc", Qt::Key_Escape}};
+        // the mouse's events go through a queue that runs what is due in the order it was due: Qt runs timers that fell due
+        // together (after a slow picture) in no order, and a release must not come before its press
+        struct MouseDue {
+            qint64 at;
+            std::function<void()> run;
+        };
+        struct MouseQueue {
+            std::vector<MouseDue> due;
+        };
+        auto mouseQueue = std::make_shared<MouseQueue>();
+        auto post = [mouseQueue, win](int at, std::function<void()> run) {
+            mouseQueue->due.push_back({at, std::move(run)});
+            QTimer::singleShot(at, win, [mouseQueue, at] {
+                auto& q = *mouseQueue;
+                std::stable_sort(q.due.begin(), q.due.end(), [](const MouseDue& a, const MouseDue& b) { return a.at < b.at; });
+                while (!q.due.empty() && q.due.front().at <= at) {
+                    auto run = std::move(q.due.front().run);
+                    q.due.erase(q.due.begin());
+                    run();
+                }
+            });
+        };
         int t = wait;
         for (const QString& s : steps) {
             if (s.startsWith(QLatin1String("wait:"))) {
@@ -320,7 +356,7 @@ int main(int argc, char* argv[])
             if (s.startsWith(QLatin1String("snap:"))) {
                 const QFileInfo fi(out);
                 const QString file = fi.path() + '/' + fi.completeBaseName() + '-' + s.mid(5) + ".png";
-                QTimer::singleShot(t, win, [file, state, save] {
+                QTimer::singleShot(t, Qt::PreciseTimer, win, [file, state, save] {
                     save(file);
                     state(QFileInfo(file).fileName());
                 });
@@ -329,7 +365,7 @@ int main(int argc, char* argv[])
             }
             if (s.startsWith(QLatin1String("focus:"))) {
                 const bool toGame = s.mid(6) == QLatin1String("game");
-                QTimer::singleShot(t, win, [win, toGame, gameWindow, describe] {
+                QTimer::singleShot(t, Qt::PreciseTimer, win, [win, toGame, gameWindow, describe] {
                     QQuickWindow* g = gameWindow();
                     QQuickWindow* to = toGame ? g : win;
                     if (to) {
@@ -351,9 +387,45 @@ int main(int argc, char* argv[])
                 t += 900;
                 continue;
             }
+            // the mouse: [g]move|click|rclick|mdown|mup|wheel : x , y [, n]
+            static const QRegularExpression mouseStep(QStringLiteral("^(g?)(move|click|rclick|mdown|mup|wheel):(-?\\d+),(-?\\d+)(?:,(-?\\d+))?$"));
+            const QRegularExpressionMatch mm = mouseStep.match(s);
+            if (mm.hasMatch()) {
+                const bool toGame = !mm.captured(1).isEmpty();
+                const QString what = mm.captured(2);
+                const QPointF at(mm.captured(3).toInt(), mm.captured(4).toInt());
+                const int n = mm.captured(5).isEmpty() ? 1 : mm.captured(5).toInt();
+                auto target = [win, gameWindow, toGame]() -> QQuickWindow* { return toGame ? gameWindow() : win; };
+                auto mouse = [target, at](QEvent::Type type, Qt::MouseButton button, Qt::MouseButtons down) {
+                    if (QQuickWindow* w = target()) {
+                        QMouseEvent e(type, at, w->mapToGlobal(at), button, down, Qt::NoModifier);
+                        QCoreApplication::sendEvent(w, &e);
+                    }
+                };
+                post(t, [mouse] { mouse(QEvent::MouseMove, Qt::NoButton, Qt::NoButton); });
+                if (what == QLatin1String("click") || what == QLatin1String("rclick")) {
+                    const Qt::MouseButton b = what == QLatin1String("click") ? Qt::LeftButton : Qt::RightButton;
+                    post(t + 150, [mouse, b] { mouse(QEvent::MouseButtonPress, b, b); });
+                    post(t + 250, [mouse, b] { mouse(QEvent::MouseButtonRelease, b, Qt::NoButton); });
+                } else if (what == QLatin1String("mdown")) {
+                    post(t + 150, [mouse] { mouse(QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton); });
+                } else if (what == QLatin1String("mup")) {
+                    post(t + 150, [mouse] { mouse(QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton); });
+                } else if (what == QLatin1String("wheel")) {
+                    post(t + 150, [target, at, n] {
+                        if (QQuickWindow* w = target()) {
+                            QWheelEvent e(at, w->mapToGlobal(at), QPoint(), QPoint(0, 120 * n), Qt::NoButton,
+                                          Qt::NoModifier, Qt::NoScrollPhase, false);
+                            QCoreApplication::sendEvent(w, &e);
+                        }
+                    });
+                }
+                t += 700;
+                continue;
+            }
             if (s.startsWith(QLatin1String("type:"))) {
                 const QString text = s.mid(5);
-                QTimer::singleShot(t, win, [win, text] {
+                QTimer::singleShot(t, Qt::PreciseTimer, win, [win, text] {
                     QObject* osk = win->findChild<QObject*>(QStringLiteral("osk"));
                     for (const QChar c : text)
                         if (osk)
@@ -362,30 +434,40 @@ int main(int argc, char* argv[])
                 });
             } else if (s == QLatin1String("key:f11")) {
                 // F11 switches the window the player is in: the game's while it has focus, else the launcher's
-                QTimer::singleShot(t, win, [win, gameWindow] {
+                QTimer::singleShot(t, Qt::PreciseTimer, win, [win, gameWindow] {
                     QQuickWindow* g = gameWindow();
                     QMetaObject::invokeMethod(g && g->isActive() ? static_cast<QObject*>(g) : win, "toggleFullScreen");
+                });
+            } else if (s == QLatin1String("key:altenter")) {
+                // Alt+Enter, as the keyboard gives it, to the window the player is in (its own keys decide)
+                QTimer::singleShot(t, Qt::PreciseTimer, win, [win, gameWindow] {
+                    QQuickWindow* g = gameWindow();
+                    QWindow* to = g && g->isActive() ? static_cast<QWindow*>(g) : win;
+                    QKeyEvent down(QEvent::KeyPress, Qt::Key_Return, Qt::AltModifier);
+                    QKeyEvent up(QEvent::KeyRelease, Qt::Key_Return, Qt::AltModifier);
+                    QCoreApplication::sendEvent(to, &down);
+                    QCoreApplication::sendEvent(to, &up);
                 });
             } else if (s.startsWith(QLatin1String("hold:"))) {
                 // "hold:<key>:<ms>": the key down and held that long, as a keyboard repeats it, then let go
                 const QStringList p = s.mid(5).split(':');
                 const int key = keys.value(p.value(0), 0);
                 const int ms = p.value(1).toInt();
-                QTimer::singleShot(t, &input, [&input, key] { input.keyEvent(key, true, false); });
+                QTimer::singleShot(t, Qt::PreciseTimer, &input, [&input, key] { input.keyEvent(key, true, false); });
                 for (int r = 500; r < ms; r += 33)
-                    QTimer::singleShot(t + r, &input, [&input, key] { input.keyEvent(key, true, true); });
-                QTimer::singleShot(t + ms, &input, [&input, key] { input.keyEvent(key, false, false); });
+                    QTimer::singleShot(t + r, Qt::PreciseTimer, &input, [&input, key] { input.keyEvent(key, true, true); });
+                QTimer::singleShot(t + ms, Qt::PreciseTimer, &input, [&input, key] { input.keyEvent(key, false, false); });
                 t += ms;
             } else if (s.startsWith(QLatin1String("key:"))) {
                 const int key = keys.value(s.mid(4), 0);
-                QTimer::singleShot(t, &input, [&input, key] { input.keyEvent(key, true, false); });
-                QTimer::singleShot(t + 100, &input, [&input, key] { input.keyEvent(key, false, false); });
+                QTimer::singleShot(t, Qt::PreciseTimer, &input, [&input, key] { input.keyEvent(key, true, false); });
+                QTimer::singleShot(t + 100, Qt::PreciseTimer, &input, [&input, key] { input.keyEvent(key, false, false); });
             } else {
-                QTimer::singleShot(t, &input, [&input, s] { emit input.nav(s); });
+                QTimer::singleShot(t, Qt::PreciseTimer, &input, [&input, s] { emit input.nav(s); });
             }
             t += 700;
         }
-        QTimer::singleShot(t + wait, &app, [win, out, state, save, &session] {
+        QTimer::singleShot(t + wait, Qt::PreciseTimer, &app, [win, out, state, save, &session] {
             save(out);
             state(QFileInfo(out).fileName());
             QImage frame;

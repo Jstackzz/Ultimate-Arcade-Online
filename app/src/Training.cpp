@@ -121,6 +121,16 @@ void Training::gameStatus(const QString& text)
     }, Qt::QueuedConnection);
 }
 
+void Training::gamePicking(int picking)
+{
+    QMetaObject::invokeMethod(this, [this, picking] {
+        if (picking_ == picking)
+            return;
+        picking_ = picking;
+        emit pickingChanged();
+    }, Qt::QueuedConnection);
+}
+
 void Training::testSet(bool health, bool timer, bool run, int dummy, int side)
 {
     health_ = health;
@@ -151,6 +161,15 @@ void Training::testSet(bool health, bool timer, bool run, int dummy, int side)
 // outside one. (Each game also has two words with the clock's digits in fixed RAM: copies, writing them does nothing.)
 //
 // The run meter (MK3, UMK3) is the word after each player's health, 48 when full.
+//
+// The fighter select runs a process for each player still choosing, on the same list: its id is the player's, and
+// while the player chooses it sleeps at one place in its loop (MK3 and UMK3 move to a second once the screen has
+// settled), whatever the cursor does. The pick (an attack button, or UP + START's random select) sends it elsewhere at
+// once: the picked fighter flashing, a random select's roulette; then it ends. So a player is still choosing while
+// their process sleeps there. Each player's fighter word is the fighter under the cursor on the select screen and the
+// one picked in the fight (14 bytes before the health in MK1 and MK2, 6 in MK3 and UMK3). MK1 has no random select.
+// Found with a research harness (the app's training start in Python, the process list walked every frame, each grid
+// searched move by move), for the sets' own ROM revisions, as HoldSelectClock's.
 struct Trainer::GameRam {
     const char* set;
     uint32_t health[2];
@@ -165,16 +184,23 @@ struct Trainer::GameRam {
     uint32_t processes;   // the head of the active process list
     uint16_t clockId;
     uint32_t wins[2], battle;  // rounds won, and the battle number (GameSession's RoundRam and StageRam)
+    uint16_t selectId[2];      // the fighter select: each player's select process
+    uint32_t choosing[2];      // where it sleeps while its player chooses (its saved A7; 0: no second place)
+    uint32_t fighter[2];       // each player's fighter
+    bool random;               // UP + START picks a random fighter
 };
 
 namespace {
 
 const Trainer::GameRam kGames[] = {
-    {"mk", {0xA260, 0xA2BC}, 0xA1, {0xA262, 0xA2BE}, {}, {0, 0}, 0, 0xA664, 0x7000, {0xA264, 0xA2C0}, 0xA344},
+    {"mk", {0xA260, 0xA2BC}, 0xA1, {0xA262, 0xA2BE}, {}, {0, 0}, 0, 0xA664, 0x7000, {0xA264, 0xA2C0}, 0xA344,
+     {0x6000, 0x6001}, {0xFFDB6C70, 0}, {0xA252, 0xA2AE}, false},
     {"mk2", {0xC05E, 0xC1D8}, 0xA1, {0, 0}, {{{0xBCA0, 0xA1}, {0, 0}}, {{0xBC88, 0xA1}, {0xBC84, 0xD7}}}, {0, 0}, 0,
-     0xD1C6, 0x0003, {0xC36E, 0xC370}, 0xC368},
-    {"mk3", {0xC148, 0xC2BE}, 0xA6, {0, 0}, {}, {0xC14A, 0xC2C0}, 0x30, 0xD372, 0x0003, {0xC458, 0xC45A}, 0xC452},
-    {"umk3", {0xC14C, 0xC2C2}, 0xA6, {0, 0}, {}, {0xC14E, 0xC2C4}, 0x30, 0xD414, 0x0005, {0xC462, 0xC464}, 0xC45C},
+     0xD1C6, 0x0003, {0xC36E, 0xC370}, 0xC368, {0x000A, 0x000B}, {0xFF8966A0, 0}, {0xC050, 0xC1CA}, true},
+    {"mk3", {0xC148, 0xC2BE}, 0xA6, {0, 0}, {}, {0xC14A, 0xC2C0}, 0x30, 0xD372, 0x0003, {0xC458, 0xC45A}, 0xC452,
+     {0x000A, 0x000B}, {0xFF9EC870, 0xFF9EC8D0}, {0xC142, 0xC2B8}, true},
+    {"umk3", {0xC14C, 0xC2C2}, 0xA6, {0, 0}, {}, {0xC14E, 0xC2C4}, 0x30, 0xD414, 0x0005, {0xC462, 0xC464}, 0xC45C,
+     {0x000B, 0x000C}, {0xFFA6C760, 0xFFA6C7C0}, {0xC146, 0xC2BC}, true},
 };
 
 constexpr uint32_t kRamBase = 0x200000;    // the CPU's byte address of "All RAM" offset 0
@@ -232,6 +258,26 @@ uint16_t Attack(uint64_t f, int side)
     return b;
 }
 
+// tests: moves on the fighter select from where each cursor starts (R right, L left, D down, each pressed 4 frames and
+// let go 12) and the fighter word each ends on, from the research harness's search of each grid. MK3's 14 is Smoke;
+// UMK3's 17, 20 and 21 are Mileena, Ermac and Classic Sub-Zero: the hidden fighters the app unlocks
+struct TestPick {
+    const char* moves;
+    int fighter;
+};
+struct TestPicks {
+    const char* set;
+    int fighters;  // the fighter words go from 0 to this, less one
+    TestPick p1[2], p2[2];
+    TestPick controller2;  // player 2's, by the second controller
+};
+const TestPicks kTestPicks[] = {
+    {"mk", 7, {{"DR", 3}, {"RD", 4}}, {{"LD", 2}, {"LL", 0}}, {"R", 6}},
+    {"mk2", 12, {{"DRR", 4}, {"DD", 5}}, {{"DLL", 6}, {"DD", 7}}, {"L", 2}},
+    {"mk3", 15, {{"DD", 7}, {"DRR", 14}}, {{"DLL", 14}, {"DD", 10}}, {"L", 0}},
+    {"umk3", 22, {{"RDD", 7}, {"RDR", 17}}, {{"LDLL", 20}, {"LDD", 9}}, {"LDL", 21}},
+};
+
 }  // namespace
 
 // ------------------------------------------------------------------------------------------------------ the trainer
@@ -244,20 +290,24 @@ Trainer::Trainer(EmuCore& core, const QString& set, std::function<void()> newSta
             ram_ = &g;
     opt_->gameRecorded(false);
     opt_->gameStatus(QString());
+    opt_->gamePicking(Training::PickingNone);
 }
 
 Trainer::~Trainer()
 {
     opt_->gameRecorded(false);
     opt_->gameStatus(QString());
+    opt_->gamePicking(Training::PickingNone);
 }
 
 uint16_t Trainer::word(uint32_t offset) const { return core_.cpuReadWord(kRamBase + offset); }
 void Trainer::put(uint32_t offset, uint16_t v) const { core_.cpuWriteWord(kRamBase + offset, v); }
 uint32_t Trainer::dword(uint32_t offset) const { return uint32_t(word(offset)) | uint32_t(word(offset + 2)) << 16; }
 
-uint32_t Trainer::findClock() const
+void Trainer::scan()
 {
+    clock_ = 0;
+    choosing_[0] = choosing_[1] = false;
     uint32_t link = dword(ram_->processes);
     for (int n = 0; n < 128; n++) {
         if (link < kRamBits + 8 * 2 || link >= kRamBits + kRamSize * 8 || link % 16 != 0)
@@ -265,14 +315,33 @@ uint32_t Trainer::findClock() const
         const uint32_t p = (link - kRamBits) / 8;
         if (p + 32 > kRamSize)
             break;
-        if (word(p + 4) == ram_->clockId && dword(p + 20) == 11 && dword(p + 12) <= 9 && dword(p + 16) <= 9) {
+        const uint16_t id = word(p + 4);
+        if (clock_ == 0 && id == ram_->clockId && dword(p + 20) == 11 && dword(p + 12) <= 9 && dword(p + 16) <= 9) {
             const uint32_t count = dword(p + 24);
             if (count >= 1 && count <= 11)
-                return p;
+                clock_ = p;
+        }
+        for (int k = 0; k < 2; k++) {
+            if (id != ram_->selectId[k])
+                continue;
+            const uint32_t wake = dword(p + 28);
+            if (wake == ram_->choosing[0] || (ram_->choosing[1] != 0 && wake == ram_->choosing[1]))
+                choosing_[k] = true;
         }
         link = dword(p);
     }
-    return 0;
+}
+
+void Trainer::showPicking()
+{
+    const int side = opt_->side();
+    const int picking = choosing_[side]       ? Training::PickingYours
+                        : choosing_[1 - side] ? Training::PickingDummy
+                                              : Training::PickingNone;
+    if (picking != picking_) {
+        picking_ = picking;
+        opt_->gamePicking(picking);
+    }
 }
 
 void Trainer::joined()
@@ -280,6 +349,9 @@ void Trainer::joined()
     select_.resize(core_.stateSize());
     select_.resize(core_.saveState(select_.data(), uint32_t(select_.size())));
     matchOn_ = ram_ && word(ram_->battle) == 1;
+    if (ram_)
+        scan();
+    showPicking();
 }
 
 void Trainer::backToSelect()
@@ -300,6 +372,8 @@ void Trainer::backToSelect()
     clock_ = 0;
     overFrames_ = 0;
     tapeAt_ = 0;
+    if (ram_)
+        scan();  // both players choose again: the first controller's next frame goes to the player's own cursor
 }
 
 void Trainer::endRecording()
@@ -335,6 +409,29 @@ void Trainer::pads(uint16_t pad0, uint16_t pad1, uint16_t& p1, uint16_t& p2)
     } else {
         startHeld_ = 0;
     }
+    // The fighter select (scan): the first controller moves the player's own cursor while they choose, then the
+    // dummy's. What is down as it moves on (the press that picked, START held to switch sides) stays out of the game
+    // until let go: it would pick the dummy's fighter at once.
+    const int side = opt_->side();
+    const int pickFor = choosing_[side] ? side : choosing_[1 - side] ? 1 - side : -1;
+    if (pickFor != pickFor_) {
+        pickFor_ = pickFor;
+        held_ = pad0;
+    }
+    held_ &= pad0;
+    pad0 &= uint16_t(~held_);
+    if (pickFor >= 0) {
+        // START goes in here, for UP + START, the games' random select (START alone does nothing on this screen);
+        // coins never. CONTROLLER 2 moves the dummy's cursor as well, before the player's own pick or after it
+        uint16_t pick[2] = {0, 0};
+        pick[pickFor] = uint16_t(pad0 & ~pad::Coin);
+        if (opt_->dummy() == Training::Controller2)
+            pick[1 - side] |= uint16_t(pad1 & ~pad::Coin);
+        p1 = pick[0];
+        p2 = pick[1];
+        frame_++;
+        return;
+    }
     // both players are in for good: no coins, no START
     pad0 &= uint16_t(~(pad::Start | pad::Coin));
     pad1 &= uint16_t(~(pad::Start | pad::Coin));
@@ -368,7 +465,7 @@ void Trainer::pads(uint16_t pad0, uint16_t pad1, uint16_t& p1, uint16_t& p2)
 void Trainer::afterFrame()
 {
     if (ram_) {
-        clock_ = findClock();
+        scan();
         if (clock_ != 0) {
             for (int p = 0; p < 2; p++) {
                 lowHealth_[p] = std::min(lowHealth_[p], int(word(ram_->health[p])));
@@ -412,13 +509,14 @@ void Trainer::afterFrame()
             tape_.clear();
         }
     }
+    showPicking();
 }
 
 // ----------------------------------------------------------------------------------------------------------- tests
 
 bool Trainer::testing() const { return opt_->test().on; }
 
-bool Trainer::runTest(const std::atomic<bool>& stop)
+bool Trainer::runTest(const std::atomic<bool>& stop, const std::function<void()>& gameFrame)
 {
     const Training::Test& t = opt_->test();
     FILE* log = t.log.isEmpty() ? nullptr : _wfopen(reinterpret_cast<const wchar_t*>(t.log.utf16()), L"w");
@@ -426,7 +524,11 @@ bool Trainer::runTest(const std::atomic<bool>& stop)
         log = stdout;
     if (!t.shots.isEmpty())
         QDir().mkpath(t.shots);
-    if (!ram_) {
+    const TestPicks* picks = nullptr;
+    for (const TestPicks& p : kTestPicks)
+        if (ram_ && qstrcmp(p.set, ram_->set) == 0)
+            picks = &p;
+    if (!ram_ || !picks) {
         fprintf(log, "RESULT FAILED: no training RAM known for this game\n");
         if (log != stdout)
             fclose(log);
@@ -447,12 +549,16 @@ bool Trainer::runTest(const std::atomic<bool>& stop)
             lowRun_[p] = ram_->runFull;
         }
     };
+    // a frame as the game loop runs one: the controllers through pads, then afterFrame and the loop's own
+    // (HoldSelectClock)
     auto step = [&](uint16_t pad0, uint16_t pad1, bool draw = false) {
         uint16_t p1 = 0, p2 = 0;
         pads(pad0, pad1, p1, p2);
         core_.setPads(p1, p2);
         core_.runFrame(draw);
         afterFrame();
+        if (gameFrame)
+            gameFrame();
         f++;
     };
     auto shot = [&](const QString& name) {
@@ -476,29 +582,161 @@ bool Trainer::runTest(const std::atomic<bool>& stop)
         if (ram_->run[0])
             fprintf(log, " run=%d/%d lowest=%d/%d", int(word(ram_->run[0])), int(word(ram_->run[1])), lowRun_[0],
                     lowRun_[1]);
-        fprintf(log, " wins=%d/%d battle=%d\n", int(word(ram_->wins[0]) & 0xFF), int(word(ram_->wins[1]) & 0xFF),
-                int(word(ram_->battle)));
+        fprintf(log, " wins=%d/%d battle=%d fighters=%d/%d\n", int(word(ram_->wins[0]) & 0xFF),
+                int(word(ram_->wins[1]) & 0xFF), int(word(ram_->battle)), int(word(ram_->fighter[0])),
+                int(word(ram_->fighter[1])));
         fflush(log);
     };
-    // both players take the fighter under their cursor (the second controller is the dummy's for it), then the fight
-    auto pick = [&](int moves) {
-        const int dummy = opt_->dummy();
-        opt_->testSet(opt_->health(), opt_->timer(), opt_->run(), Training::Controller2, 0);
-        for (int m = 0; m < moves; m++) {
+    // a cursor's moves (TestPick), by the first controller or the second
+    auto moves = [&](const char* m, bool second) {
+        for (const char* c = m; *c && !stop.load(); c++) {
+            const uint16_t d = *c == 'R' ? pad::Right : *c == 'L' ? pad::Left : *c == 'D' ? pad::Down : pad::Up;
             for (int i = 0; i < 4; i++)
-                step(pad::Right, pad::Left);
+                step(second ? 0 : d, second ? d : 0);
             for (int i = 0; i < 12; i++)
                 step(0, 0);
         }
-        for (int k = 0; k < 2; k++) {
-            for (int i = 0; i < 4; i++)
-                step(pad::HighPunch, pad::HighPunch);
-            for (int i = 0; i < 60; i++)
-                step(0, 0);
-        }
-        for (int i = 0; i < 500 && !stop.load(); i++)
+    };
+    // A fighter select played as a player plays it. The first controller moves the player's own cursor and picks with
+    // HIGH PUNCH, held on as the cursor goes over to the dummy's (it must not pick there too); then the dummy's: its
+    // moves and LOW KICK, or UP + START, the random select. With CONTROLLER 2 the second controller moves the dummy's
+    // cursor and picks before the player does. The fight must start with the fighters picked.
+    struct Plan {
+        const char* name;
+        const TestPick* own;    // the player's own moves and fighter
+        const TestPick* dummy;  // the dummy's
+        bool random;            // the dummy's by UP + START (MK1, which has no random select: nothing, then its moves)
+        bool controller2;       // the dummy's by the second controller
+        bool switchSides;       // START held on the select screen first: the player is the other player
+        int wait;               // frames between the player's own pick and the dummy's: nothing may pick meanwhile
+    };
+    static const char* const kPicking[] = {"none", "yours", "the dummy's"};
+    auto select = [&](const Plan& pl) {
+        for (int i = 0; i < 20; i++)
             step(0, 0);
-        opt_->testSet(opt_->health(), opt_->timer(), opt_->run(), dummy, 0);
+        if (pl.switchSides) {
+            const int before = opt_->side();
+            for (int i = 0; i < kSwitchHold + 2; i++)
+                step(pad::Start, 0);
+            for (int i = 0; i < 10; i++)
+                step(0, 0);
+            fprintf(log, "  START held on the fighter select: side %d, both still choosing: %s\n", opt_->side(),
+                    choosing_[0] && choosing_[1] ? "yes" : "no");
+            if (opt_->side() == before)
+                fail(QStringLiteral("%1: holding START did not switch sides").arg(QLatin1String(pl.name)));
+        }
+        const int own = opt_->side(), other = 1 - own;
+        const int dummyFrom = int(word(ram_->fighter[other]));
+        fprintf(log, "%s: you are player %d, the dummy player %d; picking %s\n", pl.name, own + 1, other + 1,
+                kPicking[picking_]);
+        if (!choosing_[0] || !choosing_[1] || picking_ != Training::PickingYours)
+            fail(QStringLiteral("%1: the select screen does not start with both choosing, the player's own first")
+                     .arg(QLatin1String(pl.name)));
+        int want[2] = {-1, -1};  // the fighters the fight must have (-1: any one, a random select's)
+        if (pl.controller2) {
+            moves(pl.dummy->moves, true);
+            const int cursor = int(word(ram_->fighter[other]));
+            for (int i = 0; i < 4; i++)
+                step(0, pad::LowKick);
+            for (int i = 0; i < 40; i++)
+                step(0, 0);
+            want[other] = pl.dummy->fighter;
+            fprintf(log, "  the dummy's by the second controller: moves %s, fighter %d, picked: %s; picking %s\n",
+                    pl.dummy->moves, cursor, choosing_[other] ? "no" : "yes", kPicking[picking_]);
+            if (cursor != pl.dummy->fighter)
+                fail(QStringLiteral("%1: the second controller's cursor is on %2, not %3")
+                         .arg(QLatin1String(pl.name)).arg(cursor).arg(pl.dummy->fighter));
+            if (choosing_[other] || !choosing_[own] || picking_ != Training::PickingYours)
+                fail(QStringLiteral("%1: the second controller did not pick the dummy's fighter (or picked the "
+                                    "player's)").arg(QLatin1String(pl.name)));
+        }
+        moves(pl.own->moves, false);
+        const int ownCursor = int(word(ram_->fighter[own]));
+        const int otherCursor = int(word(ram_->fighter[other]));
+        for (int i = 0; i < 10; i++)
+            step(pad::HighPunch, 0);
+        for (int i = 0; i < 30; i++)
+            step(0, 0);
+        want[own] = pl.own->fighter;
+        fprintf(log, "  yours: moves %s, fighter %d, picked: %s; picking %s\n", pl.own->moves, ownCursor,
+                choosing_[own] ? "no" : "yes", kPicking[picking_]);
+        if (ownCursor != pl.own->fighter)
+            fail(QStringLiteral("%1: the player's cursor is on %2, not %3")
+                     .arg(QLatin1String(pl.name)).arg(ownCursor).arg(pl.own->fighter));
+        if (!pl.controller2 && otherCursor != dummyFrom)
+            fail(QStringLiteral("%1: the player's moves moved the dummy's cursor").arg(QLatin1String(pl.name)));
+        if (choosing_[own])
+            fail(QStringLiteral("%1: the player's own fighter was not picked").arg(QLatin1String(pl.name)));
+        if (!pl.controller2) {
+            if (!choosing_[other] || picking_ != Training::PickingDummy)
+                fail(QStringLiteral("%1: after the player's pick the dummy's fighter is not next (or the held button "
+                                    "picked it)").arg(QLatin1String(pl.name)));
+            for (int i = 0; i < pl.wait && !stop.load(); i++)
+                step(0, 0);
+            if (pl.wait > 0) {
+                fprintf(log, "  %d frames on (the countdown is 960), the dummy's fighter still to pick: %s\n",
+                        pl.wait, choosing_[other] ? "yes" : "no");
+                if (!choosing_[other])
+                    fail(QStringLiteral("%1: something picked the dummy's fighter").arg(QLatin1String(pl.name)));
+            }
+            shot(QStringLiteral("%1-0-dummys-pick-%2").arg(QLatin1String(ram_->set)).arg(own + 1));
+            bool byMoves = true;
+            if (pl.random) {
+                for (int i = 0; i < 6; i++)
+                    step(pad::Up, 0);
+                for (int i = 0; i < 4; i++)
+                    step(pad::Up | pad::Start, 0);
+                step(0, 0);
+                const bool picked = !choosing_[other];
+                fprintf(log, "  the dummy's: UP + START: %s\n", picked ? "a random select" : "nothing");
+                if (ram_->random) {
+                    byMoves = false;
+                    if (!picked)
+                        fail(QStringLiteral("%1: UP + START did not pick at random").arg(QLatin1String(pl.name)));
+                } else if (picked) {
+                    fail(QStringLiteral("%1: UP + START picked in a game without a random select")
+                             .arg(QLatin1String(pl.name)));
+                } else {
+                    for (int i = 0; i < 30; i++)
+                        step(0, 0);
+                }
+            }
+            if (byMoves && choosing_[other]) {
+                moves(pl.dummy->moves, false);
+                const int cursor = int(word(ram_->fighter[other]));
+                for (int i = 0; i < 4; i++)
+                    step(pad::LowKick, 0);
+                step(0, 0);
+                want[other] = pl.dummy->fighter;
+                fprintf(log, "  the dummy's: moves %s, fighter %d, picked: %s\n", pl.dummy->moves, cursor,
+                        choosing_[other] ? "no" : "yes");
+                if (cursor != pl.dummy->fighter)
+                    fail(QStringLiteral("%1: the dummy's cursor is on %2, not %3")
+                             .arg(QLatin1String(pl.name)).arg(cursor).arg(pl.dummy->fighter));
+                if (word(ram_->fighter[own]) != uint16_t(pl.own->fighter))
+                    fail(QStringLiteral("%1: the dummy's moves changed the player's fighter")
+                             .arg(QLatin1String(pl.name)));
+            }
+        }
+        // the fight, with the fighters picked
+        int n = 0;
+        for (; n < 1500 && clock_ == 0 && !stop.load(); n++)
+            step(0, 0);
+        const int got[2] = {int(word(ram_->fighter[0])), int(word(ram_->fighter[1]))};
+        fprintf(log, "  the fight %s %d frames later: player 1's fighter %d, player 2's %d (wanted %d and %d; "
+                     "-1 any)\n", clock_ ? "on" : "NOT on", n, got[0], got[1], want[0], want[1]);
+        if (clock_ == 0) {
+            fail(QStringLiteral("%1: no fight after the picks").arg(QLatin1String(pl.name)));
+            return;
+        }
+        if (picking_ != Training::PickingNone)
+            fail(QStringLiteral("%1: a fight, and still picking").arg(QLatin1String(pl.name)));
+        for (int p = 0; p < 2; p++)
+            if (want[p] >= 0 ? got[p] != want[p] : got[p] >= picks->fighters)
+                fail(QStringLiteral("%1: player %2's fighter is %3, not %4")
+                         .arg(QLatin1String(pl.name)).arg(p + 1).arg(got[p]).arg(want[p]));
+        for (int i = 0; i < 200 && !stop.load(); i++)  // the fight's start (its announcer)
+            step(0, 0);
     };
 
     fprintf(log, "training test: %s, %d frames for each dummy\n", ram_->set, t.frames / 5);
@@ -507,10 +745,12 @@ bool Trainer::runTest(const std::atomic<bool>& stop)
     line("fighter select");
     if (clock_ != 0)
         fail(QStringLiteral("a fight before the fighters were picked"));
-    pick(0);
+    // the first: the player picks, the dummy's cursor waits longer than the select screen's countdown, then the
+    // player picks the dummy's fighter (in MK3 and UMK3 a hidden one)
+    select({"the first fighter select", &picks->p1[0], &picks->p2[0], false, false, false, 1100});
     line("fight on");
     if (clock_ == 0)
-        fail(QStringLiteral("no fight 628 frames after the picks"));
+        fail(QStringLiteral("no fight after the picks"));
     const int clockAtStart = clock_ ? int(dword(clock_ + 12) * 10 + dword(clock_ + 16)) : -1;
 
     // each dummy, player 1 attacking, everything refilled
@@ -598,9 +838,10 @@ bool Trainer::runTest(const std::atomic<bool>& stop)
             step(0, 0);
     }
 
-    // back to the fighter select and into another fight, twice
+    // back to the fighter select (the pause menu's) and into another fight, twice: the dummy's fighter at random, then
+    // by a second controller (CONTROLLER 2)
     for (int trip = 1; trip <= 2 && !stop.load(); trip++) {
-        opt_->testSet(true, true, true, Training::Stand, 0);
+        opt_->testSet(true, true, true, trip == 2 ? Training::Controller2 : Training::Stand, 0);
         opt_->backToSelect();
         step(0, 0);
         for (int i = 0; i < 30; i++)
@@ -609,7 +850,13 @@ bool Trainer::runTest(const std::atomic<bool>& stop)
         if (clock_ != 0)
             fail(QStringLiteral("still in the fight after back to fighter select"));
         shot(QStringLiteral("%1-4-select-again-%2").arg(QLatin1String(ram_->set)).arg(trip));
-        pick(trip);
+        if (trip == 1)
+            select({"back to the fighter select, the dummy's at random", &picks->p1[1], &picks->p2[1], true, false,
+                    false, 0});
+        else
+            select({"back to the fighter select, the dummy on CONTROLLER 2", &picks->p1[0], &picks->controller2,
+                    false, true, false, 0});
+        opt_->testSet(true, true, true, Training::Stand, 0);
         if (clock_ == 0)
             fail(QStringLiteral("no fight after back to fighter select"));
         resetLows();
@@ -633,8 +880,19 @@ bool Trainer::runTest(const std::atomic<bool>& stop)
         int lastClock = -2, wins = 0, endShots = 0;
         bool back = false, wasOver = false;
         uint64_t wonAt = 0;
+        // player 1 attacks towards the right, and turns round after 600 frames without a hit: the two may have
+        // changed places (a jump kick over the other)
+        int towards = 0, lastHit = 0, dummyHealth = int(word(ram_->health[1]));
         for (int i = 0; i < 14000 && !stop.load() && !back; i++) {
-            step(Attack(f, 0) | (i % 97 < 3 ? pad::HighPunch : 0), 0);
+            const int h = int(word(ram_->health[1]));
+            if (h < dummyHealth)
+                lastHit = i;
+            dummyHealth = h;
+            if (i - lastHit > 600) {
+                towards = 1 - towards;
+                lastHit = i;
+            }
+            step(Attack(f, towards) | (i % 97 < 3 ? pad::HighPunch : 0), 0);
             const int clock = clock_ ? int(dword(clock_ + 12) * 10 + dword(clock_ + 16)) : -1;
             if (i == 330) {
                 line("refills off");
@@ -669,11 +927,14 @@ bool Trainer::runTest(const std::atomic<bool>& stop)
             for (int i = 0; i < 30; i++)
                 step(0, 0);
             shot(QStringLiteral("%1-7-select-after-match").arg(QLatin1String(ram_->set)));
+            // the player switches sides on the select screen (START held): their own fighter is player 2's, the
+            // dummy's player 1's (in MK3 and UMK3 a hidden one)
             opt_->testSet(true, true, true, Training::Crouch, 0);
-            pick(0);
+            select({"after the match, sides switched on the fighter select", &picks->p2[1], &picks->p1[1], false,
+                    false, true, 0});
             resetLows();
             for (int i = 0; i < 600; i++)
-                step(Attack(f, 0), 0);
+                step(Attack(f, 1), 0);
             line("fight after a match");
             if (clock_ == 0 || word(ram_->battle) != 1)
                 fail(QStringLiteral("no fight after the match's end"));

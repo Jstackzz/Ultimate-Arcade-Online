@@ -55,6 +55,10 @@ Item {
             else if (a === "accept" || a === "start") activate(modes[modeIndex])
         }
     }
+    // the mouse: the wheel turns the carousel; a hover or a click on a card or a mode is that choice, then A on it
+    function wheel(d) { selectGame(gameIndex + d) }
+    function pickGame(i) { row = 0; selectGame(i) }
+    function pickMode(i) { row = 1; modeIndex = i }
     StackView.onActivated: app.preview(game.ready ? game.set : "")
     Component.onCompleted: {
         // start on the last ready game (UMK3 when all four are there)
@@ -171,6 +175,8 @@ Item {
             current: index === root.gameIndex
             live: current && root.game.ready
             artRevision: root.app ? root.app.artRevision : 0
+            onHovered: root.pickGame(index)
+            onClicked: { root.pickGame(index); root.nav("accept") }
         }
     }
 
@@ -190,6 +196,8 @@ Item {
                 tag: modelData.tag
                 locked: !!modelData.locked
                 current: root.row === 1 && index === root.modeIndex
+                onHovered: root.pickMode(index)
+                onClicked: { root.pickMode(index); root.nav("accept") }
             }
         }
     }

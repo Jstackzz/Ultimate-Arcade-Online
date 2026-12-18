@@ -41,6 +41,7 @@ Item {
         property string action
         property string label
         property bool primary: false
+        signal clicked()
         width: Math.max(Theme.px(230), inner.implicitWidth + Theme.px(56))
         height: Theme.px(66)
         radius: Theme.px(6)
@@ -50,6 +51,7 @@ Item {
             GradientStop { position: 0.0; color: choice.primary ? "#b3161c" : "#1a1412" }
             GradientStop { position: 1.0; color: choice.primary ? "#5a090c" : "#100c0b" }
         }
+        Hit { anchors.fill: parent; onClicked: choice.clicked() }
         Row {
             id: inner
             anchors.centerIn: parent
@@ -72,6 +74,7 @@ Item {
     }
 
     Rectangle { anchors.fill: parent; color: "#d8000000" }
+    MouseBack { modal: true }  // a right click is B: later
     Rectangle {
         anchors.centerIn: parent
         width: Theme.px(1000)
@@ -241,10 +244,12 @@ Item {
                     action: "accept"
                     label: root.phase === "failed" ? "TRY AGAIN" : "UPDATE NOW"
                     primary: true
+                    onClicked: root.nav("accept")
                 }
                 Choice {
                     action: "back"
                     label: root.busy ? "CANCEL" : "LATER"
+                    onClicked: root.nav("back")
                 }
             }
         }

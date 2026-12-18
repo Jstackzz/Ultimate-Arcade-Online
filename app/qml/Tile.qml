@@ -10,11 +10,19 @@ Item {
     property string status
     property bool current: false
     property bool locked: false
+    signal hovered()
+    signal clicked()
     width: Theme.px(520)
     height: Theme.px(230)
     scale: current ? 1.03 : 1.0
     Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutQuad } }
 
+    Hit {
+        anchors.fill: parent
+        z: 1
+        onMoved: root.hovered()
+        onClicked: root.clicked()
+    }
     Rectangle {
         id: box
         anchors.fill: parent

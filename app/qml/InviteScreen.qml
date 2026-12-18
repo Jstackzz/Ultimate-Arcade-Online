@@ -114,6 +114,8 @@ Item {
                         required property var modelData
                         required property int index
                         current: root.row === index
+                        onHovered: root.row = index
+                        onClicked: { root.row = index; root.nav("accept") }
                         label: modelData.name + (modelData.title ? "   ·   " + modelData.title : "")
                         kind: "info"
                         value: modelData.invited ? "INVITED" : "INVITE"

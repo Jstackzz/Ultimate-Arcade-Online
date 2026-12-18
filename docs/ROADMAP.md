@@ -115,6 +115,14 @@ play on the MK3D server.
   ACCOUNT to sign in instead, as the MK3D launcher does. B (Later) skips it.
 - The new name (0.2.0): the first start copies the settings, the sign-in, the games' battery RAM and the cards'
   pictures from `%APPDATA%\MK Arcade Online`, and leaves that folder as it was.
+- The mouse (0.2.1): every launcher screen takes the mouse (point and click, the wheel, right click for back, the
+  prompt bar's hints as buttons); a found match is declined only by holding. The game's pause menu takes clicks.
+- Training's fighter select (0.2.1): the player picks their fighter, then the dummy's (0.2.0 held the select clock in
+  Training too, and nothing picked for the dummy). Each game's select processes tell who has picked.
+- Training while searching (0.2.1): a Ranked or Kasual search opens that game's Training; the match takes over its window.
+- Full screen (0.2.1): a game window closed full screen came back without a frame and could not be made full screen
+  again; Qt's hidden window state is now cleared before it opens. Alt+Enter switches like F11. Windows taking the focus
+  away for a moment while the window opens no longer pauses the game.
 
 ### Online
 
@@ -173,6 +181,7 @@ play on the MK3D server.
 | 0.1.1 | c13d978 | START no longer picks a fighter (Kano) for the player: the boot helper's BLOCK presses stop at a player's first START. START puts in two coins (UMK3 needs two credits). Hidden fighters unlocked. The Jukebox taken out |
 | 0.1.2 | 2bfde76 | The first start asks for an account. Nothing in the games changed, so 0.1.2 plays 0.1.1 online |
 | 0.2.0 | tag `v0.2.0` | The new name, Ultimate Arcade Online. Every match on a stage of its own (not only The Dead Pool); the triggers block for as long as they are held, the bumpers run; Arcade never picks a fighter; the launcher a window and each game in a window of its own; training; remappable controls; updates from GitHub; players online, chat and invites; matches accepted automatically; tournaments; spectating and King of the Hill. MK1's sound board kept in rollback's saved states. It plays no 0.1.x version online |
+| 0.2.1 | tag `v0.2.1` | Mouse support in the launcher; training's fighter select picks the dummy's fighter too (it was stuck); Training while a search runs; games open full screen every time and Alt+Enter switches; Settings pages longer than the screen scroll |
 
 0.1.0 to 0.1.2 were published on 2026-11-24 as pre-releases, and 0.2.0 on 2026-12-14, also a pre-release.
 

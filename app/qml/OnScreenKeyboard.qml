@@ -69,6 +69,7 @@ Item {
     }
 
     Rectangle { anchors.fill: parent; color: "#d0000000" }
+    MouseBack { modal: true }  // a right click is B: cancel
     Rectangle {
         anchors.centerIn: parent
         width: Theme.px(1080)
@@ -127,6 +128,11 @@ Item {
                             color: sel ? Theme.red : (modelData === "SHIFT" && root.shifted ? "#3a2a12" : "#1c1614")
                             border.color: sel ? Theme.gold : Theme.line
                             border.width: Theme.px(2)
+                            Hit {
+                                anchors.fill: parent
+                                onMoved: { root.row = keyRow.index; root.col = parent.index }
+                                onClicked: { root.row = keyRow.index; root.col = parent.index; root.nav("accept") }
+                            }
                             Text {
                                 anchors.centerIn: parent
                                 text: root.keyText(parent.modelData)
@@ -145,17 +151,29 @@ Item {
                 Repeater {
                     model: [{a: "accept", t: "Type"}, {a: "option", t: "Delete"}, {a: "start", t: "Done"},
                             {a: "back", t: "Cancel"}]
-                    Row {
+                    Item {
+                        id: hint
                         required property var modelData
-                        spacing: Theme.px(8)
-                        ButtonGlyph { action: parent.modelData.a; size: Theme.px(30) }
-                        Text {
-                            text: parent.modelData.t.toUpperCase()
-                            color: Theme.dim
-                            font.family: Theme.font
-                            font.pixelSize: Theme.px(18)
-                            font.weight: Font.DemiBold
-                            anchors.verticalCenter: parent.verticalCenter
+                        width: hintRow.width
+                        height: hintRow.height
+                        Row {
+                            id: hintRow
+                            spacing: Theme.px(8)
+                            ButtonGlyph { action: hint.modelData.a; size: Theme.px(30) }
+                            Text {
+                                text: hint.modelData.t.toUpperCase()
+                                color: Theme.dim
+                                font.family: Theme.font
+                                font.pixelSize: Theme.px(18)
+                                font.weight: Font.DemiBold
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                        }
+                        // Delete, Done and Cancel are buttons (Type is the keys themselves)
+                        Hit {
+                            anchors.fill: parent
+                            enabled: hint.modelData.a !== "accept"
+                            onClicked: root.nav(hint.modelData.a)
                         }
                     }
                 }

@@ -8,7 +8,7 @@ The menus follow the idea of *Mortal Kombat: Legacy Kollection*, simpler: a titl
 whose selected card plays that game's own attract mode (and blurs it across the whole screen), a row of modes, online
 hub tiles, tabbed settings, an on-screen keyboard, a pause menu, all steered with a controller (or the keyboard).
 
-## Status (2026-12-14)
+## Status (2026-12-17)
 
 | piece | state |
 |---|---|
@@ -27,6 +27,8 @@ hub tiles, tabbed settings, an on-screen keyboard, a pause menu, all steered wit
 | Ranked, Kasual, Lobbies, Online Practice, Leaderboard | done, on the MK3D server (the same accounts): checked end to end on a local copy of the server, two copies of the app playing by themselves (UMK3 and MK1 Kasual, an MK2 ranked set of 3, an MK3 lobby, a UMK3 practice room). The server change that adds the arcade games (`mk3d-rollback/server`) is live on the Oracle server since 2026-11-24 |
 | Players online, invites | each game's room on the server: who is on and what they are doing, its chat, and lobby invites (0.2.0) |
 | Faster matchmaking | Ranked and Kasual accept a found match by themselves (Settings, ONLINE); declining is B held for a second (0.2.0) |
+| Training while searching | a Ranked or Kasual search opens that game's Training; the match found takes over its window (0.2.1) |
+| Mouse | the launcher's menus take the mouse: point and click, the wheel, right click for back, the prompt bar's hints (0.2.1) |
 | Tournaments | 8 or 16 players, single or double elimination, public or private, the bracket live, its matches watched; checked with eight players on a local server (0.2.0) |
 | Spectating, King of the Hill | watching a lobby's match as it is played (a late viewer catches up first; the viewer's game checked equal to the players' in all four games), and King of the Hill lobbies: the winner stays, the line watches (0.2.0) |
 | WaveNet | left out: the two WaveNet prototypes (`umk3w`, `umk3wp`) are not in the core |
@@ -57,8 +59,13 @@ to the launcher while the game runs (to see who is online and so on), and its "b
 game's mode again comes back. A game you play alone pauses when you leave its window; an online match keeps running.
 Closing the game's window quits a local game to the menu, and in an online match opens the pause menu (LEAVE MATCH).
 When a game is over its window closes and the launcher comes forward. Settings, DISPLAY changes the launcher (Menus)
-and the games between full screen and a window, F11 switches the window you are in, and a game in a window keeps its
-own place.
+and the games between full screen and a window, F11 or Alt+Enter switches the window you are in, and a game in a window
+keeps its own place.
+
+**Mouse**: in the launcher, pointing at a button, card or line chooses it and a click does what A does; the wheel moves
+through lists and the games, a right click is B, and the hints at the bottom are buttons. A found match is accepted with
+a click; declining it is the mouse held on its decline bar for a second. In a game the pointer hides, and the pause menu
+takes clicks.
 
 | | controller | keyboard |
 |---|---|---|
@@ -78,7 +85,13 @@ mapping locks you out of them.
 
 **Training** (the TRAINING tile): you against a dummy, with health refilled and the round clock held. The pause menu
 sets the dummy (STAND, CROUCH, JUMP, BLOCK, CROUCH BLOCK, CONTROLLER 2 for a second player to drive it, or PLAYBACK of
-what you recorded with RECORD THE DUMMY), switches sides, and goes back to the fighter select.
+what you recorded with RECORD THE DUMMY), switches sides, and goes back to the fighter select. At the fighter select
+you pick your fighter, then the dummy's with the same controller (a second controller can pick for the dummy itself);
+the box over the side being picked says whose it is.
+
+**Training while searching** (Settings, ONLINE, on by default): a Ranked or Kasual search opens that game's Training
+while you wait, with the search at the bottom of the screen. A match found ends Training and starts in the same window
+(with auto-accept off, A accepts it there). CANCEL SEARCH in the pause menu stops the search and keeps you training.
 
 **Updates**: at each start the app asks GitHub for a newer release and, if there is one, offers it in the menus (A to
 update now, B for later). Updating downloads the zip, checks it, replaces the app's files and starts the new version;

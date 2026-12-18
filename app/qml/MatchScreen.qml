@@ -230,6 +230,9 @@ Item {
                         required property int index
                         label: modelData
                         current: index === root.index && !root.waiting
+                        onHovered: if (!root.waiting) root.index = index
+                        // while it searches the one button, CANCEL, is B's (A does nothing then)
+                        onClicked: { root.index = index; root.nav(root.waiting ? "back" : "accept") }
                     }
                 }
             }

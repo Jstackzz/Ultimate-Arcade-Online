@@ -117,6 +117,7 @@ Item {
             model: root.games
             Rectangle {
                 required property var modelData
+                required property int index
                 readonly property bool here: modelData.id === root.game.id
                 readonly property int n: here ? (root.room.count !== undefined ? root.room.count : 0)
                                               : (root.elsewhere[modelData.id] || 0)
@@ -135,6 +136,10 @@ Item {
                     font.pixelSize: Theme.px(22)
                     font.weight: Font.Bold
                     font.letterSpacing: Theme.px(2)
+                }
+                Hit {
+                    anchors.fill: parent
+                    onClicked: root.switchGame(parent.index - root.roomIndex())
                 }
             }
         }
@@ -352,7 +357,18 @@ Item {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: Theme.px(110)
         spacing: Theme.px(24)
-        ModeButton { label: "SAY SOMETHING"; current: root.button === 0; locked: !root.shown }
-        ModeButton { label: "BACK"; current: root.button === 1 }
+        ModeButton {
+            label: "SAY SOMETHING"
+            current: root.button === 0
+            locked: !root.shown
+            onHovered: root.button = 0
+            onClicked: { root.button = 0; root.nav("accept") }
+        }
+        ModeButton {
+            label: "BACK"
+            current: root.button === 1
+            onHovered: root.button = 1
+            onClicked: { root.button = 1; root.nav("accept") }
+        }
     }
 }
