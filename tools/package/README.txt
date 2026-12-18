@@ -85,13 +85,21 @@ on their router).
   Ranked           first to 3 match wins takes the set; your Elo gives your rank.
   Kasual           anyone, with rematches.
   Lobbies          a room with a 5-letter code (and a password if you want one), with chat.
+  Private match    in LOBBIES: a room for you and one friend, by its code or an invite. The score goes on from match
+                   to match (REMATCH, LEAVE). Needs a friend with this version.
   Online Practice  a private room for you and a friend, joined by its code: fight as long as you like.
   Tournaments      8 or 16 players, single or double elimination, the bracket live. READY plays your match.
   King of the Hill a lobby where the winner stays on and the next in line plays; the line watches.
   Players online   who is on in each game, what they are doing, and the game's chat. A lobby's host can invite them.
 
-Ranked and Kasual accept a match by themselves when one is found (Settings, ONLINE, "Accept matches automatically").
-To decline one, hold B for a second.
+A match that is found shows ACCEPT and DECLINE over whatever you are doing, a game's window too, with a chime
+(Settings, ONLINE turns the chime off); A or a click accepts. To decline one, hold B for a second. Settings, ONLINE,
+"Accept matches automatically" skips the question. A button you were already holding when it came up answers nothing
+until you let go and press it again.
+
+After a match, the game's window shows the score and REMATCH or LEAVE (a Ranked set goes on by itself; LEAVE SET asks
+first, as leaving a set counts as a loss). A match nobody won is a draw: it counts for nobody and you both pick again.
+A lobby invite arrives the same way, over the game you are in (not during a match: it waits for the end).
 
 To watch a match, press A on a lobby that is full or playing (or WATCH in a tournament): it plays in the game window,
 from the start, catching up first if it began a while ago. The pause menu stops watching.

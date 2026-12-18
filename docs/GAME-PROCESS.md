@@ -59,14 +59,37 @@ Game to launcher:
 | `gone` | h | that match's game ended |
 | `linkStarted`, `linkParked` | set | a server match's game came up in the window / went |
 | `set` | key, value | a setting the game changed (its window's place, the pause menu's volume...) |
-| `call` | name, [arg] | the game's screens calling the online client: accept, decline, declineAndSearchOn, cancelSearch, standDown, stopWatching, leaveLobby, rate(n) |
+| `call` | name, [arg] | the game's screens calling the online client: accept, decline, declineAndSearchOn, cancelSearch, standDown, stopWatching, leaveLobby, rate(n), rematch, leaveSeries(bool: the search it came from goes on), clearResult, answerInvite(bool: accept) |
 | `testDone`, `shot` | | tests |
 
 The online state (`online.s`, OnlineMirror on the game's side, the `online` object its QML sees): phase, phaseText,
-searchGame, searchRanked, searchSeconds, found (the MATCH FOUND card's map), acceptSeconds, autoAccepted, lobby (id,
-rating), canRate, rateSeconds. **A new field the game's screens need** goes in three places: GameHost::sendOnline,
+searchGame, searchRanked, searchSeconds, found (the MATCH FOUND card's map), acceptSeconds, autoAccepted, matchStage
+(`found`, `accepted` ... for the ACCEPT screen), account (the player's name), invitation (the lobby invite's map:
+from, game, lobby, code, duel) and inviteSeconds, series (the series' last `series` message: state, score, ranked,
+lobby ...), seriesSeconds (what its `timeout` leaves), result (the last match's: you_won, score, drawn, status),
+willSearchOn (the search that goes on after the series), lobby (id, rating), canRate, rateSeconds.
+**A new field the game's screens need** goes in three places: GameHost::sendOnline,
 OnlineMirror's properties (game/GameLink.h) and its state. A new call goes in GameHost's `kOnlineCalls` and
 OnlineMirror's invokables.
+
+### What the game's window shows of the online client
+
+All of it is drawn by QML files both programs use (the `MKArcade` and `MKArcadeGame` modules list them), which read
+`online`: in the launcher the real OnlineHub, in the game's window the mirror above.
+
+- **The ACCEPT / DECLINE card** (`OpponentFound.qml`, `QuietStart.qml`): drawn over the game's screen (`GameScreen`
+  `matchUp`) while `online.matchStage` is `found`, and over the launcher's screens (Main.qml draws found, then an
+  invite, the keyboard, the quit question, the update: in that order). A button held when it came up is ignored
+  until it is let go of (`InputHub.anyHeld`).
+- **The after-match screen** (`AfterMatch.qml`, mode `after` of the window, GameMain.qml's second Loader): when the
+  server's match ends and the series goes on (`series.state === "between"`) or the search goes on after it, the game
+  program does not close with its match (`onLinkParked` -> `showAfter()`); REMATCH, LEAVE and the confirm of
+  LEAVE SET call `rematch`, `leaveSeries(true|false)` and `clearResult`. A private match's series (`series.lobby` set)
+  has no search after it: its LEAVE ends the series, takes the player out of the room and closes the window.
+- **A lobby invite** (`InviteAsk.qml`): over the game's screen when `online.invitation` is set and no match is
+  being played (`answerInvite(bool)`); the launcher's `InviteCard.qml` shows it when no game is open and, when the
+  card in the game's window answered (the hub's `inviteAnswered`), closes the game and shows the room.
+- **The sound of a found match** is the launcher's (`FoundSound`, SDL), once per found match.
 
 ## Settings
 

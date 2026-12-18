@@ -1,6 +1,6 @@
 # Ultimate Arcade Online: what is done, what is next
 
-Updated 2026-12-14. How to build, play and test is in the [README](../README.md), the toolchain in
+Updated 2026-12-18. How to build, play and test is in the [README](../README.md), the toolchain in
 [SETUP.md](SETUP.md).
 
 Ultimate Arcade Online (called MK Arcade Online up to 0.1.2) plays the four arcade Mortal Kombat games (Mortal
@@ -158,6 +158,16 @@ play on the MK3D server.
   decline (90 s more). Ranked and Kasual now accept a found match by themselves (Settings, ONLINE, on by default):
   found to playing in about 2 s. Declining is B held for a second; a search ignores presses for its first 0.75 s,
   and then only B (cancel).
+- **Notes from the 3DO launcher** (2026-12-18, branch `note-cards`, after the MK3D project's HANDOFF.md; none needs a
+  server change): P1 the ACCEPT / DECLINE screen for a found match (`OpponentFound.qml`, over any window, a
+  held button ignored), P3 the match-found chime (`FoundSound`, SDL, once per found match), P7 the after-match screen
+  in the game's own window (`AfterMatch.qml`: score, REMATCH, LEAVE, a ranked set's LEAVE SET and its Elo and rank),
+  P9 invites that arrive while a game is open (`InviteAsk.qml`), P16 private matches (`lobby_create` with `duel`,
+  hello's feature `duel`) and P17 draws (a match nobody won; `docs/PROTOCOL.md` of the MK3D repository 1.9). Each was run on one PC against a local copy of the
+  server, two copies playing by themselves, UMK3 and MK1, Ranked and Kasual, and each screen looked at in a picture
+  (`--shot`); the four games' `--net-test` stayed 5 of 5 with 0 desyncs. **Not checked**: two real PCs, real
+  controllers (the held-button rule was driven by keyboard and virtual-pad events), the chime by ear, Windows'
+  foreground rules for a card over a game on a second monitor, and a draw between two PCs.
 - **Tournaments** (0.2.0): 8 or 16 players, single or double elimination, public or private; create, join, quick
   join, the bracket live, READY plays the match in the game window, WATCH plays one of its matches being played
   (READY while watching ends the watch first). Checked on a local server: an 8-player tournament of four app copies
@@ -233,7 +243,8 @@ section.
    with the owner's OK, and a deploy restarts the server.
 7. **One online client.** The copied client has drifted from MK3D's: `FeedLink`, `TunnelBridge` and
    `UdpRendezvous` are still MK3D's, `ServerClient` differs only where it must, but MK3D's `MatchController` has
-   some 500 lines this copy lacks (the after-match menu, a search held after a set, its `MenuBridge`), and 0.2.0
+   some 500 lines this copy lacks (a search held after a set, its `MenuBridge`; the after-match screen and private
+   matches were added here on 2026-12-18), and 0.2.0
    added its own (automatic accepts, the spectators' feed). A library both launchers share, with hooks for what
    differs, would end the drift.
 8. **GekkoNet up to date.** This copy (0d491a4, 2026-10-09) predates `gekko_rollback_stats` (rollback depth and
@@ -263,13 +274,25 @@ section.
 
 - One match between two PCs so far (Next, 1).
 - The server does not pair players by version (Next, 6).
-- A match where both players stand still until every round runs out ends with both losing (INSERT COIN on both
-  sides): the games report no result, so the match, and anyone watching it, runs on until a player leaves.
+- A drawn match (P17: nobody has won when the game goes to GAME OVER, as when both players stand still until every
+  round runs out) is read from each game's own state byte (`kModeRam` in `GameSession.cpp`, the research in [END-SIGNS.md](END-SIGNS.md): a fight seen, then GAME
+  OVER, the enter-a-code screen or the attract loop, and nobody on 2 wins, standing 30 frames) and reported as a draw
+  (`outcome: draw`, both players' reports must agree). It was found by observation, not from the games' code, on the
+  four sets, with draws made by two copies standing still and by writing the health bytes; no draw by a double KO or
+  an equal-health timeout was made with button presses (player 1's hit always lands first). Both players need the
+  version with it: with an older one on the other side the server gets one report and closes the match after 120 s.
+  It reads a state that persists after the end of the match; START pressed within about a second of GAME OVER cuts the
+  sign to the join screen, which counts as the same sign.
+- MK1 counts win streaks, not totals, in the counters it was read from (0xA264 / 0xA2C0): after win-loss-win a player
+  reads 1 again, so a match won 2-1 never showed 2 and was not reported (a 2-0 was). P17 reads the totals next to them
+  (0xA266 / 0xA2C2) as the match's end once they stand 240 frames on 2, and for a drawn match's rounds; the 2-0
+  matches the streaks read keep their timing. Checked by `tools/py/p17_probe.py` (win121, win212); an online MK1 match
+  won 2-1 was not played between two copies (the games' own inputs make 2-0s).
 - A late viewer waits about 10 to 15 s for each 5 minutes already played (the catch-up runs at 1,200 to 1,800 frames
   a second), and a viewer plays about 20 frames behind the players, so King of the Hill's rating can open just
   before the viewer sees the match end.
-- MATCH FOUND is answered in the launcher's window: with a game window in front it can't be declined until you go
-  back to the launcher. A found match waits for the player (Settings, Accept matches automatically, off by default).
+- A found match waits for the player (Settings, Accept matches automatically, off by default): its ACCEPT / DECLINE
+  card comes up in the window in front, the game's too.
 - FBNeo's license is non-commercial: no selling, no asking for donations, changes published. That is why the core is
   a separate DLL; the app's own code is MIT.
 - The app is not code-signed, so Windows may warn before it first starts.

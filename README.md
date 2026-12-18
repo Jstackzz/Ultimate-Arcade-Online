@@ -8,7 +8,7 @@ The menus follow the idea of *Mortal Kombat: Legacy Kollection*, simpler: a titl
 whose selected card plays that game's own attract mode (and blurs it across the whole screen), a row of modes, online
 hub tiles, tabbed settings, an on-screen keyboard, a pause menu, all steered with a controller (or the keyboard).
 
-## Status (2026-12-17)
+## Status (2026-12-18)
 
 | piece | state |
 |---|---|
@@ -26,7 +26,11 @@ hub tiles, tabbed settings, an on-screen keyboard, a pause menu, all steered wit
 | Online without a server | Direct Connect (host or join by address) |
 | Ranked, Kasual, Lobbies, Online Practice, Leaderboard | done, on the MK3D server (the same accounts): checked end to end on a local copy of the server, two copies of the app playing by themselves (UMK3 and MK1 Kasual, an MK2 ranked set of 3, an MK3 lobby, a UMK3 practice room). The server change that adds the arcade games (`mk3d-rollback/server`) is live on the Oracle server since 2026-11-24 |
 | Players online, invites | each game's room on the server: who is on and what they are doing, its chat, and lobby invites (0.2.0) |
-| Faster matchmaking | Ranked and Kasual accept a found match by themselves (Settings, ONLINE); declining is B held for a second (0.2.0) |
+| Accepting a match | a found match shows an ACCEPT / DECLINE screen over whatever is open (the game's window too, Training while searching), with a chime (Settings, ONLINE) and its countdown; A or a click accepts, B held for a second or the DECLINE click declines; Settings, ONLINE, Accept matches automatically (off by default) skips it. A button held when it appears does nothing until it is let go of |
+| After a match | the series screen (score, REMATCH, LEAVE; a ranked set goes on by itself, LEAVE SET asks first) shows in the game's own window, then the result and Elo move |
+| Lobby invites | a card over any screen, a game's window too (a match being played waits); A or a click accepts, B held declines |
+| Private matches | a one-on-one lobby for a friend, joined by its code or an invite (or listed for anyone); the score goes on from match to match with REMATCH and LEAVE |
+| Draws | a match nobody won (its deciding round drawn too) ends as a draw: it counts for nobody and both players pick again |
 | Training while searching | a Ranked or Kasual search opens that game's Training; the match found takes over its window (0.2.1) |
 | Mouse | the launcher's menus take the mouse: point and click, the wheel, right click for back, the prompt bar's hints (0.2.1) |
 | Tournaments | 8 or 16 players, single or double elimination, public or private, the bracket live, its matches watched; checked with eight players on a local server (0.2.0) |
@@ -116,14 +120,29 @@ to sign in instead; B (Later) goes on to the home screen. That is the MK3D launc
 itself the first time it is connected. With the server out of reach, START goes straight on.
 
 - **Ranked**: first to 3 match wins takes the set; Elo moves once per set; the leaderboard ranks by it.
-  A found match waits for A (or a click on ACCEPT) for 20 s; Settings, ONLINE, Accept matches automatically (off by
-  default) takes it at once. An unanswered match keeps the two players apart for 90 s. To decline, hold B (or the
-  mouse on the card) for a second: the search goes on. While a search runs only B does anything (it cancels).
+  A found match shows ACCEPT and DECLINE (`app/qml/OpponentFound.qml`, in whichever window is open: the launcher's, or
+  the game's, over Training) with a chime (`FoundSound`, Settings, ONLINE, "Match found sound") and waits for A (or a
+  click on ACCEPT) for 20 s; Settings, ONLINE, Accept matches automatically (off by default) takes it at once. A
+  button that was already down when the card came up does nothing until it is let go of (a press meant for the
+  game does not answer it: `QuietStart.qml`). An unanswered match keeps the two players apart for 90 s. To decline,
+  hold B (or the mouse on the card) for a second: the search goes on. While a search runs only B does anything (it
+  cancels).
 - **Kasual**: anyone, with rematches as long as both want them.
+- **After a match** (`app/qml/AfterMatch.qml`): after a Kasual match the window shows the score and REMATCH or LEAVE
+  with the seconds left; a ranked set shows who won and goes on to its next match by itself (LEAVE SET, with a
+  question first, counts as a loss). It is drawn in the game's window while the game's program is up and in the
+  launcher's match screen otherwise; when the series is over the result (and a ranked set's Elo and rank) shows, and
+  the search goes on in Training. A match nobody won (a draw) says DRAW and changes no score.
 - **Input delay** (Settings, ONLINE) is 0 frames unless you pick another. A match adds frames only for its ping (none
   under 50 ms, about one more per 33 ms of round trip) and plays the larger of the two players' values. Direct Connect
   plays the setting as it is.
 - **Lobbies**: a room with a 5-letter code (and a password if wanted), chat; both players ready starts the match.
+- **Private matches** (MAKE A PRIVATE MATCH in LOBBIES): a room for two with no watchers. A friend joins by its
+  code or an invite (INVITE is the room's first button while it waits), and its matches go on as a Kasual series:
+  the score, REMATCH and LEAVE after each. LEAVE takes the player out of the room and the other stays in it as host;
+  "one-on-one match anyone can join" lists the room (tagged ONE ON ONE) instead of hiding it. The client says
+  `duel` in its hello's `features`: a server older than the MK3D server's PROTOCOL 1.10.4 (2.0.23) does not know
+  the word and refuses to make one. Whether the live server runs that version is for the owner's deploy to say.
 - **Online Practice**: a private room for two, joined by its code; endless fights, no records. Leaving the match
   un-readies the player, so no new one starts until they are ready again.
 - **Leaderboard**: each game's ranked board.
@@ -137,7 +156,7 @@ itself the first time it is connected. With the server out of reach, START goes 
   watching. WATCH in a tournament watches one of its bracket matches.
 - **King of the Hill**: a lobby where the winner stays and the next in line plays; the line watches each match and
   can rate the king's win.
-- **Players online**: who is signed in to each game's room (name, rank, what they are doing) live, and that game's chat room (200 characters a line, a few lines a second at most); the app tells the server which game it is in (`app/qml/Presence.qml`). **Lobby invites**: the host of a lobby invites a free player from the room (INVITE); the player gets a card over any screen (accept, decline, or it runs out after 45 s).
+- **Players online**: who is signed in to each game's room (name, rank, what they are doing) live, and that game's chat room (200 characters a line, a few lines a second at most); the app tells the server which game it is in (`app/qml/Presence.qml`). **Lobby invites**: the host of a lobby invites a free player from the room (INVITE); the player gets a card over any screen, a game's window too (`app/qml/InviteCard.qml` in the launcher, `InviteAsk.qml` in the game's window; accept, decline, or it runs out after 45 s; a match being played waits for the end, and a button already held answers nothing).
 
 The online client is the MK3D launcher's (`app/src/online`: ServerClient, MatchController, UdpRendezvous for the UDP
 punch, TunnelBridge and the relay for players behind strict NATs). MatchController drives a game process through the
@@ -145,7 +164,11 @@ protocol's `start` / `park` and status lines; here `GameProcess` answers them fr
 A match: both games boot with no battery RAM and join both players by a fixed script (about 2,400 frames, a second
 undrawn, the same on both PCs), then rollback netplay starts on the select screen, where each player picks with their
 own controller. The result comes from the games' own round counters in RAM (`kRoundRam` in `GameSession.cpp`, found
-with `tools/py/ramscan.py`): 2 wins for a side, standing for 30 frames, is the match.
+with `tools/py/ramscan.py`): 2 wins for a side, standing for 30 frames, is the match. A match nobody won (all
+rounds timed out, or its fifth round drawn) ends in the game's GAME OVER, which each game shows in a state byte
+(`kModeRam`): after a fight, that byte at GAME OVER (or what follows it) for 30 frames, with nobody on 2 wins, is a
+draw: `result winner=0 draw=1 p1_rounds=a p2_rounds=b`, reported as the outcome `draw`. Both players need this
+version: the other's report must say draw too.
 
 ## Tests
 
