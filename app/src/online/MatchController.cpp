@@ -1086,8 +1086,8 @@ void MatchController::onServerMessage(const QJsonObject& msg) {
             const int relayMs = msg.value(QStringLiteral("relay_rtt")).toInt();
             log(msg.value(QStringLiteral("relay_mine")).toBool()
                     ? tr("%1 ms through the server, too much to play well: trying %2 directly, which shows them your "
-                         "IP address. To keep it hidden however high the ping, tick \"Even when the ping through the "
-                         "server is high\" in Settings, Online.").arg(relayMs).arg(opponentName())
+                         "IP address. To keep it hidden however high the ping, set Hide my IP address to \"Yes, "
+                         "always\" in Settings, ONLINE.").arg(relayMs).arg(opponentName())
                     : tr("%1 ms through the server, too much to play well: trying %2 directly.")
                           .arg(relayMs).arg(opponentName()));
         }

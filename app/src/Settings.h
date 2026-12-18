@@ -30,6 +30,7 @@ class Settings : public QObject {
     Q_PROPERTY(bool autoAccept READ autoAccept WRITE setAutoAccept NOTIFY changed)
     Q_PROPERTY(bool trainWhileSearching READ trainWhileSearching WRITE setTrainWhileSearching NOTIFY changed)
     Q_PROPERTY(bool hideIp READ hideIp WRITE setHideIp NOTIFY changed)
+    Q_PROPERTY(bool hideIpAlways READ hideIpAlways WRITE setHideIpAlways NOTIFY changed)
     Q_PROPERTY(QString dataDir READ dataDir CONSTANT)
 
 public:
@@ -123,6 +124,10 @@ public:
     void setTrainWhileSearching(bool v) { put("online/train_while_searching", v); }
     bool hideIp() const { return s_.value("online/hide_ip", false).toBool(); }
     void setHideIp(bool v) { put("online/hide_ip", v); }
+    // hide_ip on, and never a direct try even when the ping through the server is high (the server's `hide_always`):
+    // Settings' three choices are No, Yes (unless the ping gets too high) and Yes, always
+    bool hideIpAlways() const { return s_.value("online/hide_ip_always", false).toBool(); }
+    void setHideIpAlways(bool v) { put("online/hide_ip_always", v); }
     // "remember me": the server's login token (30 days from its last use), empty when none
     QString token() const { return s_.value("online/token", "").toString(); }
     void setToken(const QString& v) { put("online/token", v); }

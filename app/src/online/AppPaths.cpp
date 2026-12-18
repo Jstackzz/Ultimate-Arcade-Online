@@ -41,7 +41,7 @@ int localTestPort(int instance) { return S()->netPort() + instance; }
 bool udpLoopback() { return S()->loopbackOnly(); }
 bool udpBlocked() { return false; }
 bool hideIp() { return S()->hideIp(); }
-bool hideIpAlways() { return false; }
+bool hideIpAlways() { return S()->hideIp() && S()->hideIpAlways(); }
 }  // namespace cfg
 
 namespace applog {

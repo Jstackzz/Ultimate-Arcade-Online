@@ -601,6 +601,14 @@ void OnlineHub::onMessage(const QJsonObject& msg)
         } else if (test_.on) {
             applog::write(QStringLiteral("test: to watch %1, %2 vs %3").arg(Str(msg, "match"), Str(msg, "p1_name"), Str(msg, "p2_name")));
         }
+    } else if (type == QLatin1String("match_peer")) {
+        // Hide my IP address (Settings, ONLINE): the match went through the server, and the ping that way is too
+        // high to play well, so the server lets the two try each other directly, which shows this player's address.
+        // The player is told; "Yes, always" never gets here (the server does not try those directly)
+        if (Str(msg, "direct_why") == QLatin1String("relay_ping") && msg.value(QStringLiteral("relay_mine")).toBool() &&
+            Str(msg, "match") == Str(match_->currentFound(), "match"))
+            emit notice(tr("The ping through the server was too high: trying directly, which shows your IP address. "
+                           "Settings, ONLINE can forbid it."));
     } else if (type == QLatin1String("leaderboard")) {
         board_ = msg.toVariantMap();
         emit boardChanged();
