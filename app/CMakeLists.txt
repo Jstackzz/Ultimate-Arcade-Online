@@ -48,6 +48,7 @@ target_compile_definitions(ArcadeCommon PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN MKA_
 
 qt_add_executable(MKArcade WIN32
     src/main.cpp
+    src/FoundSound.cpp src/FoundSound.h
     src/GameHost.cpp src/GameHost.h
     src/InputTest.cpp src/InputTest.h
     src/Updater.cpp src/Updater.h
@@ -125,6 +126,7 @@ qt_target_qml_sources(MKArcade
     QML_FILES
         qml/RankBadge.qml
     RESOURCES
+        sounds/match-found.wav
         ranks/beginner.png ranks/learner.png ranks/fighter.png ranks/expert.png ranks/warrior.png
         ranks/gladiator.png ranks/master.png ranks/commander.png ranks/grandmaster.png ranks/warlord.png
         ranks/chosen-one.png ranks/demi-god.png ranks/god.png ranks/elder-god.png ranks/titan.png

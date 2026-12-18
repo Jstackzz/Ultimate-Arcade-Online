@@ -48,6 +48,7 @@
 //                                      InputHub under a script, with virtual controllers and no window: what every
 //                                      button, trigger and key gives the games and the menus is printed, and the
 //                                      remapping is exercised (InputTest.cpp lists the steps)
+#include "FoundSound.h"
 #include "GameHost.h"
 #include "GameSession.h"
 #include "GameView.h"
@@ -262,6 +263,9 @@ int main(int argc, char* argv[])
     GameHost gameHost(&settings);  // the game's process (GameHost.h); it outlives the hub, whose matches use it
     OnlineHub online;
     gameHost.setOnline(&online);
+    // the chime of a match found (once for each, here and never in the game's program); a test is silent
+    FoundSound foundSound(&settings, args.contains(QStringLiteral("--shot")) || probe || qEnvironmentVariableIsSet("MKA_NO_SOUND"));
+    QObject::connect(&online, &OnlineHub::matchFound, &foundSound, &FoundSound::play);
     Updater updater;   // asks GitHub for a newer release once, quietly; the menus offer it (UpdatePrompt.qml)
     // a change of controls (Settings, CONTROLS) goes to the game's process as the other settings do
     QObject::connect(&input, &InputHub::bindingsChanged, &gameHost, [&gameHost] {

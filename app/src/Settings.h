@@ -31,6 +31,7 @@ class Settings : public QObject {
     Q_PROPERTY(int maxPing READ maxPing WRITE setMaxPing NOTIFY changed)
     Q_PROPERTY(bool searchAgain READ searchAgain WRITE setSearchAgain NOTIFY changed)
     Q_PROPERTY(bool autoAccept READ autoAccept WRITE setAutoAccept NOTIFY changed)
+    Q_PROPERTY(bool foundSound READ foundSound WRITE setFoundSound NOTIFY changed)
     Q_PROPERTY(bool trainWhileSearching READ trainWhileSearching WRITE setTrainWhileSearching NOTIFY changed)
     Q_PROPERTY(bool hideIp READ hideIp WRITE setHideIp NOTIFY changed)
     Q_PROPERTY(bool hideIpAlways READ hideIpAlways WRITE setHideIpAlways NOTIFY changed)
@@ -123,6 +124,9 @@ public:
     // a Ranked or Kasual match found is accepted at once (declining it takes B held for a second)
     bool autoAccept() const { return s_.value("online/auto_accept", false).toBool(); }  // off: A or a click accepts MATCH FOUND
     void setAutoAccept(bool v) { put("online/auto_accept", v); }
+    // a chime when a match is found (FoundSound.h), on unless turned off; its level does not follow the games' volume
+    bool foundSound() const { return s_.value("online/found_sound", true).toBool(); }
+    void setFoundSound(bool v) { put("online/found_sound", v); }
     // a Ranked or Kasual search puts the player in that game's Training while it waits (SearchTraining.qml)
     bool trainWhileSearching() const { return s_.value("online/train_while_searching", true).toBool(); }
     void setTrainWhileSearching(bool v) { put("online/train_while_searching", v); }

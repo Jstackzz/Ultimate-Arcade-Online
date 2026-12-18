@@ -83,6 +83,9 @@ Item {
              get: () => appSettings.autoAccept ? 1 : 0, set: (i) => appSettings.autoAccept = i === 1,
              help: "No: a found match waits for you: ACCEPT or DECLINE (B held, or a right click, declines too; the search goes on). " +
                    "Yes: it is accepted at once."},
+            {label: "Match found sound", kind: "choice", values: ["No", "Yes"],
+             get: () => appSettings.foundSound ? 1 : 0, set: (i) => appSettings.foundSound = i === 1,
+             help: "A chime when an opponent is found. Its level does not follow the games' volume."},
             {label: "Training while searching", kind: "choice", values: ["No", "Yes"],
              get: () => appSettings.trainWhileSearching ? 1 : 0, set: (i) => appSettings.trainWhileSearching = i === 1},
             {label: "Hide my IP address from opponents", kind: "choice",
