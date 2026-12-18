@@ -179,8 +179,8 @@ OnlineHub::OnlineHub(QObject* parent) : QObject(parent)
             applog::write(QStringLiteral("test: match %1, %2, winner %3")
                               .arg(Str(result, "match"), status)
                               .arg(result.value(QStringLiteral("winner")).toInt()));
-            // Online Practice's matches end "practice": nothing to agree on, no record
-            if (status != QLatin1String("agreed") && status != QLatin1String("practice")) {
+            // Online Practice's matches end "practice": nothing to agree on, no record; a draw (nobody won) is played
+            if (status != QLatin1String("agreed") && status != QLatin1String("practice") && status != QLatin1String("draw")) {
                 emit testFinished(false, QStringLiteral("result ") + status);
                 return;
             }
@@ -402,7 +402,7 @@ void OnlineHub::onGameLine(const QString& line)
         test_.gameResult.insert(keys.value(QStringLiteral("match")), QStringLiteral("%1 %2-%3")
                                                                      .arg(keys.value(QStringLiteral("winner")),
                                                                           keys.value(QStringLiteral("p1_rounds")),
-                                                                          keys.value(QStringLiteral("p2_rounds"))));
+                                                                          keys.value(QStringLiteral("p2_rounds"))));  // (a draw: winner 0)
         testWatchStep();
     } else if (st == QLatin1String("desync") || (st == QLatin1String("error") && line != QLatin1String("error exited"))) {
         emit testFinished(false, QStringLiteral("watching: ") + line);
@@ -1276,7 +1276,7 @@ void OnlineHub::testWatchStep()
     for (auto it = test_.serverResult.begin(); it != test_.serverResult.end();) {
         const QString match = it.key();
         const QString server = it.value();
-        if (!server.endsWith(QLatin1String(" agreed"))) {
+        if (!server.endsWith(QLatin1String(" agreed")) && !server.endsWith(QLatin1String(" draw"))) {
             emit testFinished(false, QStringLiteral("watched match %1 ended %2").arg(match, server));
             test_.done = true;
             return;

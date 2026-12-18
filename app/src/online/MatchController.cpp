@@ -1161,6 +1161,12 @@ void MatchController::onServerMessage(const QJsonObject& msg) {
             const int theirs = msg.value(side == 1 ? QStringLiteral("p2_rounds") : QStringLiteral("p1_rounds")).toInt();
             result.insert(QStringLiteral("you_won"), winner == side);
             result.insert(QStringLiteral("score"), QStringLiteral("%1-%2").arg(mine).arg(theirs));
+        } else if (str(msg, "status") == QLatin1String("draw")) {
+            // nobody won it (its deciding round was drawn too): no you_won, the screens say DRAW (docs/PROTOCOL.md 1.9)
+            const int mine = msg.value(side == 1 ? QStringLiteral("p1_rounds") : QStringLiteral("p2_rounds")).toInt();
+            const int theirs = msg.value(side == 1 ? QStringLiteral("p2_rounds") : QStringLiteral("p1_rounds")).toInt();
+            result.insert(QStringLiteral("drawn"), true);
+            result.insert(QStringLiteral("score"), QStringLiteral("%1-%2").arg(mine).arg(theirs));
         }
         emit matchFinished(result);
         finishMatch();
@@ -1208,7 +1214,8 @@ void MatchController::onServerMessage(const QJsonObject& msg) {
     } else if (type == QLatin1String("spectate_end")) {
         // the players are done; this game, behind them, plays on to the same end with what it has. A match that ended
         // early (a player left, a desync: not "agreed") may have ended before both games even met.
-        const bool whole = str(msg, "status") == QLatin1String("agreed");
+        // (a draw ran to its end as an agreed match does)
+        const bool whole = str(msg, "status") == QLatin1String("agreed") || str(msg, "status") == QLatin1String("draw");
         if (match == str(watch_, "match")) {
             log(tr("The players finished the match being watched (%1)").arg(str(msg, "status")));
             if (!whole && !watchInMatch_) {
@@ -1502,9 +1509,13 @@ void MatchController::onGameStatus(const QString& line) {
                            {QStringLiteral("state"), QStringLiteral("in_match")}});
         }
     } else if (st == QLatin1String("result") && inOnline && forThisMatch) {
-        QJsonObject result{{QStringLiteral("winner"), keys.value(QStringLiteral("winner")).toInt()},
-                           {QStringLiteral("p1_rounds"), keys.value(QStringLiteral("p1_rounds")).toInt()},
-                           {QStringLiteral("p2_rounds"), keys.value(QStringLiteral("p2_rounds")).toInt()}};
+        // "result winner=0 draw=1 ...": a match nobody won (its deciding round drawn too), reported as the outcome
+        // "draw" with the rounds each won (1.9); else the winner and the rounds
+        const bool draw = keys.value(QStringLiteral("draw")).toInt() == 1;
+        QJsonObject result = draw ? QJsonObject{{QStringLiteral("outcome"), QStringLiteral("draw")}}
+                                  : QJsonObject{{QStringLiteral("winner"), keys.value(QStringLiteral("winner")).toInt()}};
+        result.insert(QStringLiteral("p1_rounds"), keys.value(QStringLiteral("p1_rounds")).toInt());
+        result.insert(QStringLiteral("p2_rounds"), keys.value(QStringLiteral("p2_rounds")).toInt());
         // the fighters the game saw, what a rematch with the same fighters starts with
         for (const QString k : {QStringLiteral("p1_char"), QStringLiteral("p2_char")})
             if (keys.contains(k)) result.insert(k, keys.value(k));
@@ -1619,6 +1630,9 @@ void MatchController::reportResult(QJsonObject fields) {
     const QString what = fields.contains(QStringLiteral("winner"))
                              ? tr("player %1 won %2-%3").arg(fields.value(QStringLiteral("winner")).toInt())
                                    .arg(fields.value(QStringLiteral("p1_rounds")).toInt())
+                                   .arg(fields.value(QStringLiteral("p2_rounds")).toInt())
+                         : fields.value(QStringLiteral("outcome")).toString() == QLatin1String("draw")
+                             ? tr("a draw, %1-%2").arg(fields.value(QStringLiteral("p1_rounds")).toInt())
                                    .arg(fields.value(QStringLiteral("p2_rounds")).toInt())
                              : fields.value(QStringLiteral("outcome")).toString();
     setPhase(Phase::Reporting, tr("Reporting the result (%1)...").arg(what));

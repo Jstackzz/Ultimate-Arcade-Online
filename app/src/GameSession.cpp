@@ -235,16 +235,58 @@ struct JoinPilot {
 // Where each game counts the rounds each player has won (FBNeo's "All RAM", found by tools/py/ramscan.py; MK1's are in
 // each player's own block, with --reset, as it clears them about 3 s after the match, and it sets the loser's to 255
 // after a round lost without a win): an online match's result is read from them. A player with 2 wins has won.
+// MK1's are win STREAKS, not totals (P17 found it): after win-loss-win a player reads 1 again, so a match won 2-1 never
+// shows 2 there (and a drawn one's rounds are wrong). MK1 keeps the totals next to them, which rise at the KO (the
+// streak 207 frames later, after the finisher's window): cum1 and cum2. They are only read as the match's end for a
+// win the streaks missed (kCumFrames in a row), so the timing of every match the streaks read stays as it was.
 struct RoundRam {
     const char* set;
     uint32_t p1, p2;
+    uint32_t cum1, cum2;  // 0: the counters above are totals
 };
 const RoundRam kRoundRam[] = {
-    {"umk3", 0xC462, 0xC464},
-    {"mk3", 0xC458, 0xC45A},
-    {"mk2", 0xC36E, 0xC370},
-    {"mk", 0xA264, 0xA2C0},
+    {"umk3", 0xC462, 0xC464, 0, 0},
+    {"mk3", 0xC458, 0xC45A, 0, 0},
+    {"mk2", 0xC36E, 0xC370, 0, 0},
+    {"mk", 0xA264, 0xA2C0, 0xA266, 0xA2C2},
 };
+// frames MK1's totals must stand on 2 wins before they are the result (the streaks, when they read it, are there at
+// about 237 after the KO; the match's after screen at 287 to 480)
+constexpr int kCumFrames = 240;
+
+// The game's own state byte ("mode"), the end sign of a match nobody won (P17). Every game keeps one: 2 is a fight
+// running, 5 a round over, 3 the screen after a won match, 11 GAME OVER, 19 the enter-a-code screen (UMK3 and MK3), 1 the
+// attract loop, 4 the join screen and 20 a credit shown in the attract loop (UMK3), 13, 9 and 7 the select screens. A
+// match that ends with nobody winning (every round timed out at full health, or its fifth round drawn) goes from the
+// fight to 11, then 19, then 1; a won match goes to 5 and 3 and on to the winner's next fight, so those come only
+// minutes later, long after the win was read. A player pressing START from 26 frames before to a few hundred frames
+// after the game over cuts the sign short, to 4 (or 20): the same event, so those count as the sign. The addresses
+// were found by observation on the four sets (draws made by two copies standing still, and by writing the health).
+struct ModeRam {
+    const char* set;
+    uint32_t mode;
+};
+const ModeRam kModeRam[] = {
+    {"umk3", 0xC12C},
+    {"mk3", 0xC12C},
+    {"mk2", 0xC03A},
+    {"mk", 0xA232},
+};
+const ModeRam* ModeRamFor(const QString& set)
+{
+    for (const ModeRam& m : kModeRam)
+        if (set == QLatin1String(m.set))
+            return &m;
+    return nullptr;
+}
+constexpr uint8_t kModeFight = 2;
+bool DrawSign(uint8_t mode)
+{
+    return mode == 11 || mode == 19 || mode == 1 || mode == 4 || mode == 20;
+}
+// frames a fight must run (mode 2 in a row) before a sign counts: the attract loop and the join screens before it
+// show the same values
+constexpr int kFightFrames = 30;
 const RoundRam* RoundRamFor(const QString& set)
 {
     for (const RoundRam& r : kRoundRam)
@@ -1293,10 +1335,18 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
         note(QStringLiteral("no round counters known for %1: this match reports no result").arg(set));
     int resultWinner = 0, resultFrames = 0;
     bool resultSaid = false, inMatchSaid = false;
+    // P17: a match nobody won. fightFrames counts the frames of a fight running (the game's mode byte), fightSeen
+    // latches once it ran kFightFrames in a row, drawFrames the frames the end sign has stood since
+    const ModeRam* modes = link && !sparring ? ModeRamFor(set) : nullptr;
+    int fightFrames = 0, drawFrames = 0, cumWinner = 0, cumFrames = 0;
+    bool fightSeen = false;
     Clock::time_point resultAt;
     const QString matchKey = link ? QStringLiteral(" match=") + net->match : QString();
-    // the result: a player's 2 wins standing kResultFrames frames (MK1 marks a player who lost a round without a win
-    // of their own as 255: no wins). A player reads it on the frames shown, a spectator on every frame (all final)
+    // the result: a player's 2 wins standing kResultFrames frames, or (P17) a match nobody won: the game's end sign
+    // (ModeRam: GAME OVER or what follows it) standing as long, after a fight was seen and with nobody on 2 wins. The
+    // rounds each won are read as the result's are. A player reads it on the frames shown, a spectator on every frame
+    // (all final); a rollback is at most a dozen frames deep, so a state that stands kResultFrames frames in a row
+    // stands on both PCs, and the end sign does (it holds on, as a win's counters do), the same on both
     auto readResult = [&](uint64_t f) {
         if (!rounds || resultSaid)
             return;
@@ -1305,6 +1355,27 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
         core.readRam(rounds->p2, &rb, 1);
         const int a = ra <= 3 ? ra : 0, b = rb <= 3 ? rb : 0;
         const int w = a >= 2 && a > b ? 1 : b >= 2 && b > a ? 2 : 0;
+        // the rounds each has won (MK1: its totals; the others' counters are totals)
+        int ta = a, tb = b;
+        if (rounds->cum1) {
+            uint8_t ca = 0, cb = 0;
+            core.readRam(rounds->cum1, &ca, 1);
+            core.readRam(rounds->cum2, &cb, 1);
+            ta = ca <= 3 ? ca : 0;
+            tb = cb <= 3 ? cb : 0;
+        }
+        const int wt = ta >= 2 && ta > tb ? 1 : tb >= 2 && tb > ta ? 2 : 0;
+        uint8_t mode = 0;
+        if (modes)
+            core.readRam(modes->mode, &mode, 1);
+        if (mode == kModeFight) {
+            if (++fightFrames >= kFightFrames)
+                fightSeen = true;
+        } else {
+            fightFrames = 0;
+        }
+        // the end sign of a match nobody won: nobody has 2 wins by either count
+        const bool drawSign = fightSeen && w == 0 && ta < 2 && tb < 2 && a < 2 && b < 2 && DrawSign(mode);
         if (w != 0 && w == resultWinner) {
             if (++resultFrames >= kResultFrames) {
                 resultSaid = true;
@@ -1315,6 +1386,31 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
         } else {
             resultWinner = w;
             resultFrames = w ? 1 : 0;
+        }
+        if (resultSaid)
+            return;
+        // MK1: a win the streaks never showed (2-1: win, loss, win) stands in the totals
+        if (rounds->cum1 && w == 0 && wt != 0 && wt == cumWinner) {
+            if (++cumFrames >= kCumFrames) {
+                resultSaid = true;
+                resultAt = Clock::now();
+                note(QStringLiteral("result at frame %1 (from the totals)").arg(f));
+                say(QStringLiteral("result winner=%1 p1_rounds=%2 p2_rounds=%3").arg(wt).arg(ta).arg(tb) + matchKey);
+                return;
+            }
+        } else {
+            cumWinner = rounds->cum1 && w == 0 ? wt : 0;
+            cumFrames = cumWinner ? 1 : 0;
+        }
+        if (drawSign) {
+            if (++drawFrames >= kResultFrames) {
+                resultSaid = true;
+                resultAt = Clock::now();
+                note(QStringLiteral("draw at frame %1 (mode %2)").arg(f).arg(mode));
+                say(QStringLiteral("result winner=0 draw=1 p1_rounds=%1 p2_rounds=%2").arg(ta).arg(tb) + matchKey);
+            }
+        } else {
+            drawFrames = 0;
         }
     };
     // a watched match (MK3D's spectator: its netplay.cpp WaitForFeed and FastForward): whether its inputs ran out

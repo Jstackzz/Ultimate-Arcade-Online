@@ -146,8 +146,10 @@ Item {
                     : root.phase === "connecting" || root.phase === "starting" ? "CONNECTING"
                     : root.phase === "reporting" || root.phase === "finishing" ? "MATCH OVER"
                     : root.seriesOver ? words.outcomeText
-                    : root.seriesOn ? (root.result.you_won === true ? "YOU WIN" : root.result.you_won === false ? "YOU LOSE" : "NEXT MATCH")
+                    : root.seriesOn ? (root.result.you_won === true ? "YOU WIN" : root.result.you_won === false ? "YOU LOSE"
+                                       : root.result.drawn === true ? "DRAW" : "NEXT MATCH")
                     : root.result.you_won === true ? "YOU WIN" : root.result.you_won === false ? "YOU LOSE"
+                    : root.result.drawn === true ? "DRAW"
                     : "READY"
                 pixelSize: Theme.px(64)
                 weight: Font.Black
