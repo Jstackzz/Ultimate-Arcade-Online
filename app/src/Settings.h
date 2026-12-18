@@ -141,8 +141,10 @@ public:
     // tests: two copies on one PC reach each other over loopback only
     bool loopbackOnly() const { return loopback_; }
     void overrideLoopback(bool on) { loopback_ = on; }
-    // 0 to 4 frames, the most the server takes (an older 5 or 6 reads as 4)
-    int inputDelay() const { return qBound(0, s_.value("online/delay", 2).toInt(), 4); }
+    // 0 to 4 frames, the most the server takes (an older 5 or 6 reads as 4). 0 unless the player saved another: a
+    // match takes the larger of both players' values and what its ping needs (MatchController autoDelayFor), so a near
+    // opponent plays with none and a far one with the frames the ping asks for (docs/ROADMAP.md, Rollback netplay)
+    int inputDelay() const { return qBound(0, s_.value("online/delay", 0).toInt(), 4); }
     void setInputDelay(int v) { put("online/delay", qBound(0, v, 4)); }
     int netPort() const { return portOverride_ > 0 ? portOverride_ : s_.value("online/port", 7101).toInt(); }
     void setNetPort(int v) { put("online/port", qBound(1024, v, 65535)); }

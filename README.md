@@ -114,6 +114,9 @@ itself the first time it is connected. With the server out of reach, START goes 
   default) takes it at once. An unanswered match keeps the two players apart for 90 s. To decline, hold B (or the
   mouse on the card) for a second: the search goes on. While a search runs only B does anything (it cancels).
 - **Kasual**: anyone, with rematches as long as both want them.
+- **Input delay** (Settings, ONLINE) is 0 frames unless you pick another. A match adds frames only for its ping (none
+  under 50 ms, about one more per 33 ms of round trip) and plays the larger of the two players' values. Direct Connect
+  plays the setting as it is.
 - **Lobbies**: a room with a 5-letter code (and a password if wanted), chat; both players ready starts the match.
 - **Online Practice**: a private room for two, joined by its code; endless fights, no records. Leaving the match
   un-readies the player, so no new one starts until they are ready again.

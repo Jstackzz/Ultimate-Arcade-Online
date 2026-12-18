@@ -42,6 +42,18 @@ play on the MK3D server.
   - MK2, MK3 and UMK3 agreed in all 36 runs.
   - The games slow down only past about 200 ms round trip at delay 0, and not at delay 2. Loss costs little.
   - MK1 went out of step in 2 of 12 runs, before the fix below.
+- Input delay (2026-12-18): the saved setting is 0 unless the player chose another (it was 2). A match plays the
+  largest of both players' settings and `autoDelayFor(rtt)`, one frame per 33 ms of round trip, less one: 0 under
+  50 ms, 1 under 84, 2 under 117, 3 under 150, 4 under 184, 5 under 217. Measured with two `--net-test` copies
+  through `lagproxy.py` (busy scripted inputs, `join=1`, 2,100 frames, rollbacks counted after the first 600, jitter
+  2/5/10 ms at 20/60/120 ms, UMK3 and MK1, 62 runs, 6 of them with 1% loss): no tick ever ended after its frame's
+  deadline (the slowest took 9.5 ms of the game's 18.3), none ran slower than the game's own rate, and both copies
+  agreed at every checkpoint. What the delay changes is the depth of the rollbacks (frames re-run per rollback, both
+  games and sides): 20 ms: 1 at delay 0, almost none at 1; 40 ms: 1.9 at 0, 1.0 at 1; 60 ms: 2.4 at 0, 1.2 at 1, 1.0 at
+  2 (4 a second), none at 3; 90 ms: 2.2 at 1, 1.1 at 2; 120 ms: 4.0 at 0, 3.1 at 1, 2.1 at 2, 1.0 at 3, almost none at 4;
+  150 ms: 2.0 at 3, 1.1 at 4; 200 ms: 2.7 at 4, 1.7 at 5. The formula's delay keeps the rollbacks at 1.0 to 1.9 frames
+  deep (2 at the most) from 20 to 200 ms; at 40 ms it picks 0 and they are 1.9. A saved value is kept. Direct Connect has
+  no ping to read: it plays the setting, so 0 on a fresh install.
 - An online match starts both games alike: no battery RAM, then a fixed script of about 2,400 frames, run undrawn in
   about a second, joins both players. Rollback starts on the select screen, where each player picks with their own
   controller.
