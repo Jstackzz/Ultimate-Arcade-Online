@@ -123,6 +123,8 @@ public:
     Q_INVOKABLE void cancelSearch();
     Q_INVOKABLE void accept();
     Q_INVOKABLE void decline();
+    // DECLINE on the accept screen: the search goes on (the owner's rule: only CANCEL SEARCH ends it)
+    Q_INVOKABLE void declineAndSearchOn();
     Q_INVOKABLE void rematch();      // the series' next match
     Q_INVOKABLE void leaveSeries();  // a ranked set left after a match counted is lost
     Q_INVOKABLE void clearResult();

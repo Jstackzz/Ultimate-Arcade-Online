@@ -3,7 +3,8 @@ import QtQuick
 // MATCH FOUND, over whatever screen the player is on while a Ranked or Kasual search runs. With Settings, Accept
 // matches automatically (the default) the match is accepted as it is found, and this shows who it is against and that
 // it connects; otherwise A accepts, and the time to answer runs down. Declining keeps the two players apart for a
-// while, so it is never one press: B is held for a second (the bar fills), and A never declines.
+// while, so it is never one press: B is held for a second (the bar fills), and A never declines. A decline keeps
+// searching (online.declineAndSearchOn).
 Item {
     id: root
     anchors.fill: parent
@@ -40,7 +41,7 @@ Item {
         duration: root.holdMs
         onFinished: {
             root.endHold()
-            online.decline()
+            online.declineAndSearchOn()  // the search goes on: only CANCEL SEARCH ends it
         }
     }
 

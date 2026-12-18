@@ -144,7 +144,8 @@ OnlineHub::OnlineHub(QObject* parent) : QObject(parent)
         emit matchChanged();
         if (found.value(QStringLiteral("accept_required")).toBool()) {
             emit matchFound();
-            if (test_.on && test_.accept)
+            // MKA_TEST_FOUND answers by itself (MatchController::testFound)
+            if (test_.on && test_.accept && qEnvironmentVariableIsEmpty("MKA_TEST_FOUND"))
                 QTimer::singleShot(1500, this, [this] { accept(); });
         }
     });
@@ -702,6 +703,7 @@ bool OnlineHub::search(const QString& game, bool ranked)
 void OnlineHub::cancelSearch() { match_->cancelSearch(); }
 void OnlineHub::accept() { match_->accept(); }
 void OnlineHub::decline() { match_->decline(tr("by the player")); }
+void OnlineHub::declineAndSearchOn() { match_->declineAndSearchOn(); }
 void OnlineHub::rematch() { match_->seriesReady(true, QStringLiteral("rematch")); }
 void OnlineHub::leaveSeries() { match_->seriesReady(false); }
 
