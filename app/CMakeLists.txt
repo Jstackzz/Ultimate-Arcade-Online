@@ -47,6 +47,7 @@ qt_add_executable(MKArcade WIN32
     src/online/ServerClient.cpp src/online/ServerClient.h
     src/online/TournamentHub.cpp src/online/TournamentHub.h
     src/online/TunnelBridge.cpp src/online/TunnelBridge.h
+    src/online/Upnp.cpp src/online/Upnp.h
     src/online/UdpRendezvous.cpp src/online/UdpRendezvous.h
     src/online/WinUtil.cpp src/online/WinUtil.h)
 

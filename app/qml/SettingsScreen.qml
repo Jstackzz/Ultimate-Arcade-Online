@@ -92,6 +92,11 @@ Item {
             {label: "Input delay", kind: "choice", values: ["0 frames", "1 frame", "2 frames", "3 frames", "4 frames"],
              get: () => Math.min(4, appSettings.inputDelay), set: (i) => appSettings.inputDelay = i,
              help: "The match uses the larger of the two players' delays, and more when the ping needs it."},
+            {label: "Open the game port on the router (UPnP)", kind: "choice", values: ["No", "Yes"],
+             get: () => appSettings.upnp ? 1 : 0, set: (i) => appSettings.upnp = i === 1,
+             help: "Asks the router to forward the game port to this PC, so an opponent's packets get in even where hole punching " +
+                   "would not. Without it, matches still connect by hole punching or through the server."},
+            {label: "UPnP", kind: "info", value: () => upnp.status !== "" ? upnp.status : appSettings.upnp ? "not asked yet" : "off"},
             {label: "Game port (UDP)", kind: "text", value: () => String(appSettings.netPort),
              edit: () => root.app.keyboard("UDP port", String(appSettings.netPort), true, 5,
                                            (t) => { const p = parseInt(t); if (p > 1023 && p < 65536) appSettings.netPort = p })},

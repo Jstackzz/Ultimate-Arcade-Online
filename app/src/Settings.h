@@ -31,6 +31,7 @@ class Settings : public QObject {
     Q_PROPERTY(bool trainWhileSearching READ trainWhileSearching WRITE setTrainWhileSearching NOTIFY changed)
     Q_PROPERTY(bool hideIp READ hideIp WRITE setHideIp NOTIFY changed)
     Q_PROPERTY(bool hideIpAlways READ hideIpAlways WRITE setHideIpAlways NOTIFY changed)
+    Q_PROPERTY(bool upnp READ upnp WRITE setUpnp NOTIFY changed)
     Q_PROPERTY(QString dataDir READ dataDir CONSTANT)
 
 public:
@@ -128,6 +129,12 @@ public:
     // Settings' three choices are No, Yes (unless the ping gets too high) and Yes, always
     bool hideIpAlways() const { return s_.value("online/hide_ip_always", false).toBool(); }
     void setHideIpAlways(bool v) { put("online/hide_ip_always", v); }
+    // open the game port on the router (UPnP), on unless turned off. A test never does it (upnpForcedOff, main.cpp):
+    // it would open a port on a real router
+    bool upnp() const { return s_.value("online/upnp", true).toBool(); }
+    void setUpnp(bool v) { put("online/upnp", v); }
+    bool upnpForcedOff() const { return upnpOff_; }
+    void overrideUpnpOff(bool on) { upnpOff_ = on; }
     // "remember me": the server's login token (30 days from its last use), empty when none
     QString token() const { return s_.value("online/token", "").toString(); }
     void setToken(const QString& v) { put("online/token", v); }
@@ -163,6 +170,7 @@ private:
     bool windowedOverride_ = false;
     QSize gameSizeOverride_;
     bool loopback_ = false;
+    bool upnpOff_ = false;
     QString serverOverride_, fingerprintOverride_;
     int portOverride_ = 0;
     mutable QSettings s_;

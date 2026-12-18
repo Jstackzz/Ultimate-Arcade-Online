@@ -57,6 +57,7 @@
 #include "online/AppPaths.h"
 #include "online/GameProcess.h"
 #include "online/OnlineHub.h"
+#include "online/Upnp.h"
 
 #include <QFileInfo>
 #include <QFont>
@@ -260,7 +261,32 @@ int main(int argc, char* argv[])
             settings.overrideGameSize(QSize(size[0].toInt(), size[1].toInt()));
     }
 
+    // UPnP opens the game port on the router (Settings, ONLINE). Never in a test: not with --shot, nor with MKA_NO_UPNP
+    // set (what every test of the normal app sets), or a test would open a port on a real router. The one thing a test
+    // may do is use a stand-in router on this PC (dev/upnp_location, a 127.0.0.1 address), which is never looked for
+    // but given, so no real router is reached.
+    UpnpMapper upnp;
+    {
+        const QUrl standIn(settings.value(QStringLiteral("dev/upnp_location"), QString()).toString());
+        const bool standInHere = standIn.isValid() && (standIn.host() == QLatin1String("127.0.0.1") ||
+                                                      standIn.host() == QLatin1String("localhost"));
+        if (standInHere) upnp.setLocation(standIn);
+        if ((shotAt >= 0 || qEnvironmentVariableIsSet("MKA_NO_UPNP")) && !standInHere)
+            settings.overrideUpnpOff(true);
+        auto mapped = std::make_shared<int>(0);  // the game port the router was asked for
+        auto remap = [&settings, &upnp, mapped] {
+            const int port = settings.upnp() && !settings.upnpForcedOff() && !settings.loopbackOnly() ? settings.netPort() : 0;
+            if (port == *mapped) return;
+            if (*mapped) upnp.stop();
+            *mapped = port;
+            if (port) upnp.map(static_cast<quint16>(port));
+        };
+        QObject::connect(&settings, &Settings::changed, &upnp, remap);
+        remap();
+    }
+
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("upnp", &upnp);
     engine.rootContext()->setContextProperty("appSettings", &settings);
     engine.rootContext()->setContextProperty("input", &input);
     engine.rootContext()->setContextProperty("emu", &session);
