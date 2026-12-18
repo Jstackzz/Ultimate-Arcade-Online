@@ -43,6 +43,10 @@
 
 int main(int argc, char* argv[])
 {
+    // the least input delay: the window's swap chain holds one frame, not Qt's default two, so a frame drawn goes to
+    // the next refresh (D3D11's frame latency; the game draws one small picture a frame, so nothing is lost by it)
+    if (!qEnvironmentVariableIsSet("QT_D3D_MAX_FRAME_LATENCY"))
+        qputenv("QT_D3D_MAX_FRAME_LATENCY", "1");
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("Ultimate Arcade Online"));  // the launcher's data folder
     app.setOrganizationName(QString());
@@ -114,8 +118,10 @@ int main(int argc, char* argv[])
         session.setAutoplay(qEnvironmentVariable("MKA_AUTOPLAY"));
     if (kv.contains("hashlog"))
         session.setHashLog(kv.value("hashlog"));
-    if (probe)
+    if (probe) {
         settings.setVolume(0);
+        probe->attachPad();  // its virtual controller, pressed by its script
+    }
 
     GameLink link(&session, &settings, input.get(), value("--launcher-pid").toLongLong());
     if (vpad)
