@@ -57,16 +57,11 @@ int matchDelay(const QJsonObject& go) {
     return cfg::autoDelay() ? qMax(delay, autoDelayFor(go.value(QStringLiteral("rtt_ms")).toInt(-1))) : delay;
 }
 
-// Whether a series that is over is followed by the same search (cfg::searchAgain): not when this player left it (LEAVE,
-// a search or a lobby elsewhere, their game closed during a match) or let a Kasual rematch offer run out without
-// taking it, nor when neither player came back to a ranked set
-bool searchesAgain(const QJsonObject& over, const QString& me, bool wasReady) {
-    const QString left = str(over, "left");
-    if (!left.isEmpty() && left == me) return false;
-    if (str(over, "outcome") == QLatin1String("timeout"))
-        return !over.value(QStringLiteral("ranked")).toBool() && wasReady;
-    return true;  // won, a forfeit or a Kasual series the other left, void, disconnected
-}
+// Whether a series that is over is followed by the same search (cfg::searchAgain): always, however it ended (won, a
+// forfeit, left, void, no rematch in time, disconnected). Only a cancel stops it (CANCEL, or BACK out of the match
+// screen: leaveSeries(false)), and a private match or a lobby's never searches afterwards (the caller's `room`).
+// Settings, Search again after a series turns it all off.
+bool searchesAgain(const QJsonObject&, const QString&, bool) { return true; }
 
 QString reasonText(const QString& reason) {
     static const QHash<QString, QString> texts = {
@@ -575,6 +570,7 @@ void MatchController::setPhase(Phase p, const QString& text) {
     if (p == Phase::Searching) {
         practiceAfterSeries_.clear();  // the search brings its own practice
         searchAfterSeries_ = false;
+        leftWithoutSearch_ = false;
         maybeStartPractice();
     }
     if (p == Phase::Idle) startWatch();  // a lobby match waiting to be watched
@@ -627,6 +623,17 @@ void MatchController::maybeBackToSolo() {
     // in front while the match's game still runs: taking the foreground from a frozen window would wait on it for ever
     emit soloResumed();
     freezeGame();
+}
+
+// The player leaves the series. searchOn: the search it came from goes on (LEAVE on the after-match screen); without
+// it (BACK, out of the screen) nothing searches afterwards, not the search this ends with either, and a search that
+// is already waiting for the game to be free is dropped.
+void MatchController::leaveSeries(bool searchOn) {
+    if (!searchOn) {
+        searchAfterSeries_ = false;
+        leftWithoutSearch_ = !series_.isEmpty();
+    }
+    seriesReady(false);
 }
 
 void MatchController::seriesReady(bool ready, const QString& choice) {
@@ -858,7 +865,9 @@ void MatchController::sendKeepaliveHello() {
 }
 
 void MatchController::cancelSearch(const QString& why) {
-    // CANCEL SEARCH always wins: nothing is searched on after it, whatever is on its way from the server
+    // CANCEL SEARCH always wins: nothing is searched on after it, whatever is on its way from the server (a search
+    // waiting for a series' game to be free included)
+    searchAfterSeries_ = false;
     searchOn_ = false;
     searchOnTimer_.stop();
     const bool searching = phase_ == Phase::Searching;
@@ -1165,7 +1174,11 @@ void MatchController::onServerMessage(const QJsonObject& msg) {
             wantNext_ = true;
         if (state == QLatin1String("over")) {
             wantNext_ = false;
-            searchAfterSeries_ = cfg::searchAgain() && searchesAgain(msg, server_->accountName(), wasReady);
+            // a private match (or a lobby's) names its room: it goes back to it, never to a search
+            const bool room = !str(msg, "lobby").isEmpty();
+            searchAfterSeries_ = cfg::searchAgain() && !room && !leftWithoutSearch_ &&
+                                 searchesAgain(msg, server_->accountName(), wasReady);
+            leftWithoutSearch_ = false;
             if (!searchAfterSeries_ && cfg::practiceWhileWaiting()) practiceAfterSeries_ = str(msg, "game");
         }
         emit seriesChanged(msg);

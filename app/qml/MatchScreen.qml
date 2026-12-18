@@ -40,7 +40,7 @@ Item {
 
     function choose(label) {
         if (label === "REMATCH") online.rematch()
-        else if (label === "LEAVE" || label === "LEAVE SET") online.leaveSeries()
+        else if (label === "LEAVE" || label === "LEAVE SET") online.leaveSeries(true)  // the set ends, the search goes on
         else if (label === "CANCEL") online.cancelSearch()
         else if (label === "SEARCH AGAIN") {
             guardUntil = Date.now() + guardMs
@@ -51,7 +51,7 @@ Item {
     }
     function leave() {
         if (searching || busy) online.cancelSearch()
-        if (seriesOn) online.leaveSeries()
+        online.leaveSeries(false)  // out of the screen: the set ends and nothing searches
         online.clearResult()
         app.pop()
     }
@@ -64,7 +64,10 @@ Item {
         else if (a === "back") leave()
         else if (a === "accept" || a === "start") choose(buttons[index])
     }
-    onButtonsChanged: index = 0
+    // back to the first button when the set of buttons changes, not each time the hub re-reads the series (every second
+    // while a rematch is offered: the chosen LEAVE would jump back to REMATCH)
+    readonly property string buttonSet: buttons.join("|")
+    onButtonSetChanged: index = 0
 
     function outcomeText() {
         const o = series.outcome

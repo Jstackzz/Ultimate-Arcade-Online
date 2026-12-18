@@ -199,7 +199,7 @@ OnlineHub::OnlineHub(QObject* parent) : QObject(parent)
             emit testFinished(true, QStringLiteral("series over: ") + Str(series, "outcome"));
         } else if (state == QLatin1String("between")) {
             if (test_.played >= test_.matches)
-                QTimer::singleShot(1000, this, [this] { leaveSeries(); });
+                QTimer::singleShot(1000, this, [this] { leaveSeries(false); });  // a test searches no more
             else if (!series.value(QStringLiteral("ranked")).toBool())
                 QTimer::singleShot(1000, this, [this] { rematch(); });
         }
@@ -722,7 +722,8 @@ void OnlineHub::accept() { match_->accept(); }
 void OnlineHub::decline() { match_->decline(tr("by the player")); }
 void OnlineHub::declineAndSearchOn() { match_->declineAndSearchOn(); }
 void OnlineHub::rematch() { match_->seriesReady(true, QStringLiteral("rematch")); }
-void OnlineHub::leaveSeries() { match_->seriesReady(false); }
+bool OnlineHub::willSearchOn() const { return match_->willSearchOn(); }
+void OnlineHub::leaveSeries(bool searchOn) { match_->leaveSeries(searchOn); }
 
 void OnlineHub::clearResult()
 {

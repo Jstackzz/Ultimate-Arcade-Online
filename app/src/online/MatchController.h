@@ -91,6 +91,8 @@ public:
     // back to the select screen, as a ranked set's matches do; other modes keep the fighters) or "select" (both pick
     // again: what an older launcher could ask for, and the --rematch-choice tests); a ranked set ignores it.
     void seriesReady(bool ready, const QString& choice = QStringLiteral("rematch"));
+    void leaveSeries(bool searchOn);  // the set is left; the search it came from goes on, or nothing does
+    bool willSearchOn() const { return searchAfterSeries_; }  // a series is over: the same search starts once idle
     bool prepareGame(const QString& gameId, QString* error);
     // the whole game with its own menus, no match. A search can run alongside it (standby): accepting a match freezes
     // it (winutil::freezeProcess) and starts or thaws the match's game; once the match, and the rematches or the set
@@ -218,6 +220,7 @@ private:
     bool practiceForSearch_ = false;   // practice the search opened (maybeStartPractice): a cancelled search closes it
     QString practiceAfterSeries_;      // the game of a series just over, to practise in once idle (empty: none)
     bool searchAfterSeries_ = false;   // a series just over: request_ again once idle
+    bool leftWithoutSearch_ = false;   // the series was left with BACK: nothing searches when it is over
     bool searchOn_ = false;            // declined or not answered: request_ again once the server has let go of it
     QTimer searchOnTimer_;             // single shot, 3 s: in case that queue_left never comes
     qint64 staleLeftUntil_ = 0;        // the timer sent the new queue_join: a queue_left "removed" until then is the old one's
