@@ -15,11 +15,17 @@ Item {
     // a match found and on its way: the card has the controls, the game waits under it
     readonly property bool matchUp: phase === "found" || phase === "connecting" || phase === "starting"
     readonly property var opponent: online.found.opponent || ({})
+    // a lobby invite (a local game only: the server sends none to a player in a match): its card pauses the game as
+    // a match found does, and waits while one is found (what is found goes first)
+    readonly property bool inviteUp: !matchUp && !!online.invitation.invite
+    // a card has the buttons and the game waits under it
+    readonly property bool cardUp: matchUp || inviteUp
 
-    // the screen's buttons while a match is up are the card's (true: taken)
+    // the screen's buttons while a card is up are the card's (true: taken)
     function nav(a) {
-        if (!matchUp) return false
+        if (!cardUp) return false
         if (card.visible) card.nav(a)
+        else if (inviteCard.visible) inviteCard.nav(a)
         return true
     }
     Connections {
@@ -163,6 +169,16 @@ Item {
         held: () => input.anyHeld()
         onAccepted: online.accept()
         onDeclined: online.declineAndSearchOn()   // the search goes on: only CANCEL SEARCH ends it
+    }
+
+    // a lobby invite: ACCEPT joins it (the launcher ends this game and brings its room up: InviteCard.qml), DECLINE
+    InviteAsk {
+        id: inviteCard
+        asking: root.inviteUp
+        invite: online.invitation
+        seconds: online.inviteSeconds
+        held: () => input.anyHeld()
+        onAnswered: (accept) => online.answerInvite(accept)
     }
 
     // a match nobody asked about (a lobby's, a tournament's): whom against, until the match takes the window over

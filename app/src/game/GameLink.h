@@ -35,6 +35,8 @@ class OnlineMirror : public QObject {
     Q_PROPERTY(bool autoAccepted READ autoAccepted NOTIFY changed)
     Q_PROPERTY(QString matchStage READ matchStage NOTIFY changed)
     Q_PROPERTY(QString account READ account NOTIFY changed)
+    Q_PROPERTY(QVariantMap invitation READ invitation NOTIFY changed)
+    Q_PROPERTY(int inviteSeconds READ inviteSeconds NOTIFY changed)
     Q_PROPERTY(QVariantMap series READ series NOTIFY changed)
     Q_PROPERTY(int seriesSeconds READ seriesSeconds NOTIFY changed)
     Q_PROPERTY(QVariantMap result READ result NOTIFY changed)
@@ -58,6 +60,8 @@ public:
     bool autoAccepted() const { return s_.value(QStringLiteral("autoAccepted")).toBool(); }
     QString matchStage() const { return s_.value(QStringLiteral("matchStage")).toString(); }
     QString account() const { return s_.value(QStringLiteral("account")).toString(); }
+    QVariantMap invitation() const { return s_.value(QStringLiteral("invitation")).toObject().toVariantMap(); }
+    int inviteSeconds() const { return s_.value(QStringLiteral("inviteSeconds")).toInt(); }
     QVariantMap series() const { return s_.value(QStringLiteral("series")).toObject().toVariantMap(); }
     int seriesSeconds() const { return s_.value(QStringLiteral("seriesSeconds")).toInt(); }
     QVariantMap result() const { return s_.value(QStringLiteral("result")).toObject().toVariantMap(); }
@@ -75,6 +79,7 @@ public:
     Q_INVOKABLE void leaveLobby() { call(QStringLiteral("leaveLobby")); }
     Q_INVOKABLE void rate(int score) { call(QStringLiteral("rate"), score); }
     Q_INVOKABLE void rematch() { call(QStringLiteral("rematch")); }
+    Q_INVOKABLE void answerInvite(bool accept) { call(QStringLiteral("answerInvite"), accept); }
     // a series left: the search it came from goes on (LEAVE), or not (BACK)
     Q_INVOKABLE void leaveSeries(bool searchOn = true) { call(QStringLiteral("leaveSeries"), searchOn); }
     Q_INVOKABLE void clearResult() { call(QStringLiteral("clearResult")); }

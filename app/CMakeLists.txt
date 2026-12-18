@@ -105,6 +105,7 @@ qt_add_qml_module(MKArcade
         qml/QuietStart.qml
         qml/AfterMatch.qml
         qml/SeriesText.qml
+        qml/InviteAsk.qml
         qml/UpdatePrompt.qml
         qml/SignInScreen.qml
         qml/MatchScreen.qml
@@ -160,6 +161,7 @@ qt_add_qml_module(MKArcadeGame
         qml/QuietStart.qml
         qml/AfterMatch.qml
         qml/SeriesText.qml
+        qml/InviteAsk.qml
         qml/RatePanel.qml
         qml/SearchOverlay.qml)
 

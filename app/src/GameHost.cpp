@@ -26,7 +26,7 @@ GameHost* g_host = nullptr;
 // what the game's screens may ask of the online hub (OnlineHub.h): its search's and match's buttons there
 const char* const kOnlineCalls[] = {"accept",       "decline",    "declineAndSearchOn", "cancelSearch",
                                     "standDown",    "stopWatching", "leaveLobby",       "rate",
-                                    "rematch",      "leaveSeries",  "clearResult"};
+                                    "rematch",      "leaveSeries",  "clearResult",       "answerInvite"};
 }  // namespace
 
 GameHost::GameHost(Settings* settings, QObject* parent) : QObject(parent), settings_(settings)
@@ -79,6 +79,7 @@ void GameHost::setOnline(OnlineHub* hub)
     auto later = [this] { onlineTimer_.start(); };
     connect(hub, &OnlineHub::matchChanged, this, later);
     connect(hub, &OnlineHub::lobbyChanged, this, later);
+    connect(hub, &OnlineHub::inviteChanged, this, later);
     connect(hub, &OnlineHub::tick, this, later);
     connect(hub, &OnlineHub::notice, this, [this](const QString& text) {
         if (running())
@@ -103,6 +104,8 @@ void GameHost::sendOnline()
         {QStringLiteral("autoAccepted"), p("autoAccepted").toBool()},
         {QStringLiteral("matchStage"), p("matchStage").toString()},
         {QStringLiteral("account"), p("account").toString()},
+        {QStringLiteral("invitation"), QJsonObject::fromVariantMap(p("invitation").toMap())},
+        {QStringLiteral("inviteSeconds"), p("inviteSeconds").toInt()},
         {QStringLiteral("series"), QJsonObject::fromVariantMap(p("series").toMap())},
         {QStringLiteral("seriesSeconds"), p("seriesSeconds").toInt()},
         {QStringLiteral("result"), QJsonObject::fromVariantMap(p("result").toMap())},
@@ -379,9 +382,10 @@ void GameHost::onMessage(const QJsonObject& m)
             known = known || name == QLatin1String(c);
         if (online_ && known) {
             const QByteArray method = name.toLatin1();
-            if (name == QLatin1String("leaveSeries"))  // the search it came from goes on (LEAVE) or not (BACK)
+            if (name == QLatin1String("leaveSeries") || name == QLatin1String("answerInvite"))
+                // a bool: the search it came from goes on (LEAVE) or not (BACK); an invite accepted or declined
                 QMetaObject::invokeMethod(online_, method.constData(),
-                                          Q_ARG(bool, m.value(QStringLiteral("arg")).toBool(true)));
+                                          Q_ARG(bool, m.value(QStringLiteral("arg")).toBool(name == QLatin1String("leaveSeries"))));
             else if (m.contains(QStringLiteral("arg")))
                 QMetaObject::invokeMethod(online_, method.constData(), Q_ARG(int, m.value(QStringLiteral("arg")).toInt()));
             else

@@ -180,10 +180,11 @@ Window {
     Connections {
         target: input
         function onNav(a) {
+            // what asks the player, in the order it wins the buttons: a match found, an invite, the quit question, an update
             if (found.visible) { osk.close(); win.quitting = false; found.nav(a); return }  // a match found beats all
+            if (inviteCard.visible) { inviteCard.nav(a); return }
             if (osk.visible) { osk.nav(a); return }
             if (win.quitting) { win.quitNav(a); return }
-            if (inviteCard.visible) { inviteCard.nav(a); return }
             if (updatePrompt.visible) { updatePrompt.nav(a); return }
             if (stack.currentItem && stack.currentItem.nav) stack.currentItem.nav(a)
         }
@@ -319,19 +320,6 @@ Window {
         }
 
         UpdatePrompt { id: updatePrompt; app: win }  // a newer release on GitHub (Updater.h): A updates, B later
-        // MATCH FOUND (ACCEPT / DECLINE): here while no game window is open; with one, its own card has it
-        OpponentFound {
-            id: found
-            stage: win.gameOpen ? "" : online.matchStage
-            found: online.found
-            gameTitle: (library.game(online.searchGame) || {}).title || ""
-            secondsLeft: online.acceptSeconds
-            secondsTotal: online.found.accept_timeout || 20
-            held: () => input.anyHeld()
-            onAccepted: online.accept()
-            onDeclined: online.declineAndSearchOn()   // the search goes on: only CANCEL SEARCH ends it
-        }
-        InviteCard { id: inviteCard; app: win }  // a lobby invite (PLAYERS ONLINE's): A joins, B declines
         TournamentLink { app: win; screens: stack }                     // brings a tournament's room up (TournamentLink.qml)
         Presence { screens: stack; gameWindow: gameWin }                // tells the server which game the player is in (PLAYERS ONLINE)
         SearchTraining { app: win; gameWindow: gameWin }                // a search opens its game's Training (Settings, ONLINE)
@@ -380,6 +368,21 @@ Window {
                     }
                 }
             }
+        }
+
+        // over all of the above, the last on top (the buttons go in this order too: onNav)
+        InviteCard { id: inviteCard; app: win }  // a lobby invite (PLAYERS ONLINE's): A joins, B declines
+        // MATCH FOUND (ACCEPT / DECLINE): here while no game window is open; with one, its own card has it
+        OpponentFound {
+            id: found
+            stage: win.gameOpen ? "" : online.matchStage
+            found: online.found
+            gameTitle: (library.game(online.searchGame) || {}).title || ""
+            secondsLeft: online.acceptSeconds
+            secondsTotal: online.found.accept_timeout || 20
+            held: () => input.anyHeld()
+            onAccepted: online.accept()
+            onDeclined: online.declineAndSearchOn()   // the search goes on: only CANCEL SEARCH ends it
         }
     }
 

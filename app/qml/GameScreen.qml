@@ -29,8 +29,9 @@ Item {
     readonly property bool catchingUp: watching && emu.netStatus === "Catching up" && endReason === "" && !linkOver
     readonly property bool isTraining: mode === "training"
     readonly property bool hasRun: set.indexOf("mk3") === 0 || set.indexOf("umk3") === 0
-    // a Ranked or Kasual search runs while a local game plays (SearchOverlay): its match found pauses the game
-    readonly property bool matchUp: !net && search.matchUp
+    // a Ranked or Kasual search runs while a local game plays (SearchOverlay): its match found pauses the game, and so
+    // does a lobby invite (the card has the buttons then)
+    readonly property bool matchUp: !net && search.cardUp
     readonly property var searchItems: !net && search.searching
         ? [{id: "cancelSearch", label: "CANCEL SEARCH", help: "Stop looking for an opponent. The game goes on."}] : []
     // each: what choose does, its words, and for Training's options how they stand and a line about them
