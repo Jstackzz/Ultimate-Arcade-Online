@@ -23,6 +23,7 @@ hub tiles, tabbed settings, an on-screen keyboard, a pause menu, all steered wit
 | Updates | the app finds a newer release on GitHub and offers it; A downloads it and restarts into it (0.2.0) |
 | Local play | Arcade (1P) and Versus (2P); START puts in the credits and joins |
 | Run-ahead | Arcade, Versus and Training show the game 2 frames on (Settings, DISPLAY: Off, 1, 2 or 3), so a step, a crouch and the select screens answer on the next frame and an attack a frame later (the games' own lag is 2 and 3 frames); online play never runs ahead |
+| Keep awake | while a game's window is open or the online client is busy (a search, a match, a match watched), the PC does not sleep and the screen does not go dark |
 | First start | on a PC that never signed in, the first PRESS START asks for an account (make one, or sign in), as the MK3D launcher does; B is "later" |
 | Online without a server | Direct Connect (host or join by address) |
 | Ranked, Kasual, Lobbies, Online Practice, Leaderboard | done, on the MK3D server (the same accounts): checked end to end on a local copy of the server, two copies of the app playing by themselves (UMK3 and MK1 Kasual, an MK2 ranked set of 3, an MK3 lobby, a UMK3 practice room). The server change that adds the arcade games (`mk3d-rollback/server`) is live on the Oracle server since 2026-11-24 |
@@ -107,6 +108,9 @@ sound and its rules are not. At 2 a step, a crouch and the fighter select answer
 frame later; 3 answers an attack at once too, but the quicker ones lose their first frame. Off, 1, 2 and 3 cost about
 1, 2, 3 and 4 ms of the game's 18.3 ms frame. Online matches never run ahead (rollback is their way):
 [docs/GAME-PROCESS.md](docs/GAME-PROCESS.md) has the measurements.
+
+While a game's window is open, or a search, a match or a match watched is on, the PC does not go to sleep and the
+screen stays on; the menus alone (their previews included) let it sleep as usual.
 
 **Updates**: at each start the app asks GitHub for a newer release and, if there is one, offers it in the menus (A to
 update now, B for later). Updating downloads the zip, checks it, replaces the app's files and starts the new version;

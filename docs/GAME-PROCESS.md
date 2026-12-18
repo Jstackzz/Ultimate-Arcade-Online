@@ -24,6 +24,9 @@ leaves the launcher up; and each program keeps the controllers only while it is 
 - If it ends unexpectedly, the launcher drops its matches as a crashed game (MatchController's usual path, the server is
   told) and shows "The game closed unexpectedly ... The launcher is still here: choose it again".
 - The updater tells it to quit before an update installs (both exes are replaced).
+- The launcher keeps the PC and its screen awake for both programs while the game's window is open or the online
+  client is busy (`KeepAwake.h`): the request belongs to the thread that makes it, so only the launcher's main thread
+  makes it. It lets go 2 s after the last reason went, so a game that follows another keeps it on.
 
 ## The socket
 

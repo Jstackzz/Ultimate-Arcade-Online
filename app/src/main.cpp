@@ -63,6 +63,7 @@
 #include "GameView.h"
 #include "InputHub.h"
 #include "InputTest.h"
+#include "KeepAwake.h"
 #include "Library.h"
 #include "Settings.h"
 #include "TestModes.h"
@@ -136,6 +137,15 @@ static int OnlineTest(QGuiApplication& app, const QStringList& args)
     {
         OnlineHub hub;
         host.setOnline(&hub);
+        // the PC kept awake as the app does (KeepAwake.h; its switches are in online.log)
+        KeepAwake keepAwake([&host, &hub] {
+            if (host.open())
+                return QStringLiteral("a game's window is open");
+            const QString phase = hub.phase();
+            return phase.isEmpty() || phase == QLatin1String("idle") ? QString() : QStringLiteral("online: ") + phase;
+        });
+        QObject::connect(&host, &GameHost::windowChanged, &keepAwake, &KeepAwake::update);
+        QObject::connect(&hub, &OnlineHub::matchChanged, &keepAwake, &KeepAwake::update);
         // leave_after=N: N seconds into a match its player leaves it (the pause menu's LEAVE MATCH), as Online
         // Practice ends
         const int leaveAfter = kv.value("leave_after", "0").toInt();
@@ -275,6 +285,17 @@ int main(int argc, char* argv[])
     GameHost gameHost(&settings);  // the game's process (GameHost.h); it outlives the hub, whose matches use it
     OnlineHub online;
     gameHost.setOnline(&online);
+    // the PC and its screen stay awake while a game's window is open or the online client is busy (a search, a match,
+    // a match watched); not for the previews behind the menus. The launcher's main thread holds the request, for both
+    // programs (KeepAwake.h)
+    KeepAwake keepAwake([&gameHost, &online] {
+        if (gameHost.open())
+            return QStringLiteral("a game's window is open");
+        const QString phase = online.phase();
+        return phase.isEmpty() || phase == QLatin1String("idle") ? QString() : QStringLiteral("online: ") + phase;
+    });
+    QObject::connect(&gameHost, &GameHost::windowChanged, &keepAwake, &KeepAwake::update);
+    QObject::connect(&online, &OnlineHub::matchChanged, &keepAwake, &KeepAwake::update);
     Updater updater;   // asks GitHub for a newer release once, quietly; the menus offer it (UpdatePrompt.qml)
     // a change of controls (Settings, CONTROLS) goes to the game's process as the other settings do
     QObject::connect(&input, &InputHub::bindingsChanged, &gameHost, [&gameHost] {

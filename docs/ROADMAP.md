@@ -143,6 +143,10 @@ play on the MK3D server.
   Sound, Training's dummy, the held select clock and every test's state stay the real frames'; online play, spectating
   and `kNetSync` are untouched. MK1's DAC filter, which rollback's state never kept, is saved apart for it
   (`MKA_ExtraSave`), or MK1's sound came out different. Measurements: docs/GAME-PROCESS.md.
+- Keep awake (after 0.2.1): while a game's window is open or the online client is busy (any phase but idle: a search,
+  a match found, played or reported, a match watched), the launcher's main thread asks Windows to keep the system and
+  the display on (`KeepAwake.h`, `SetThreadExecutionState`), for both programs; the game's program never asks. Each
+  switch is logged. Not checked with `powercfg /requests`, which needs an administrator.
 
 ### Online
 

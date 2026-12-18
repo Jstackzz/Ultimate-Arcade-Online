@@ -50,6 +50,7 @@ qt_add_executable(MKArcade WIN32
     src/main.cpp
     src/GameHost.cpp src/GameHost.h
     src/InputTest.cpp src/InputTest.h
+    src/KeepAwake.cpp src/KeepAwake.h
     src/Updater.cpp src/Updater.h
     # online play on the MK3D server: its launcher's client (ServerClient, MatchController and the UDP parts), the
     # stand-ins for that launcher's own files, and the hub the menus see
