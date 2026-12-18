@@ -45,7 +45,8 @@ Item {
             spacing: Theme.px(16)
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: ("LOBBY INVITE  ·  " + (root.inviteGame.title || root.invite.game || "") +
+                text: ((root.invite.duel ? "PRIVATE MATCH INVITE  ·  " : "LOBBY INVITE  ·  ") +
+                       (root.inviteGame.title || root.invite.game || "") +
                        (root.invite.koth ? "  ·  KING OF THE HILL" : "")).toUpperCase()
                 color: Theme.dim
                 font.family: Theme.font

@@ -183,10 +183,12 @@ void ServerClient::sendHello() {
                       {QStringLiteral("version"), QStringLiteral(MKA_VERSION)},
                       {QStringLiteral("product"), QStringLiteral("mkarcade")},
                       {QStringLiteral("os"), QStringLiteral("windows")},
-                      // PLAYERS ONLINE (1.14), lobby invites (1.10.3, 2.0.18), tournaments (1.15) and King of the
-                      // Hill lobbies (1.10.2: their line watches each match, 1.10.1)
+                      // PLAYERS ONLINE (1.14), lobby invites (1.10.3, 2.0.18), tournaments (1.15), King of the
+                      // Hill lobbies (1.10.2: their line watches each match, 1.10.1) and private matches (1.10.4: the
+                      // server lists them for, and lets in, only a launcher that says it has them)
                       {QStringLiteral("features"), QJsonArray{QStringLiteral("players"), QStringLiteral("invite"),
-                                                              QStringLiteral("tournament"), QStringLiteral("koth")}}};
+                                                              QStringLiteral("tournament"), QStringLiteral("koth"),
+                                                              QStringLiteral("duel")}}};
     send(hello);
 }
 

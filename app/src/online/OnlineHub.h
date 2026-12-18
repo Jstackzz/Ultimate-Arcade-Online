@@ -146,7 +146,10 @@ public:
     Q_INVOKABLE void refreshLobbies(const QString& game = QString());
     // mode: "kombat" (a versus match) or "sparring" (Online Practice: endless, a friend joins by code); koth: King of
     // the Hill (kombat only), where the winner stays on and whoever waits in line plays them next
-    Q_INVOKABLE void createLobby(const QString& game, const QString& mode, const QString& password, bool koth = false);
+    // duel: a private match, one on one (1.10.4): its two players alone, a Kasual series' score from match to match; it
+    // stays off the list (openToAll false) and is found by its code or an invite, or is listed for anyone to join
+    Q_INVOKABLE void createLobby(const QString& game, const QString& mode, const QString& password, bool koth = false,
+                                 bool duel = false, bool openToAll = false);
     // to play (King of the Hill: in line when both places are taken). A plain lobby whose two places were taken
     // meanwhile is joined again to watch, as MK3D's launcher does
     Q_INVOKABLE void joinLobby(const QString& id, const QString& password = QString());
@@ -203,6 +206,7 @@ public:
     // someone else is there), expect=<text> (passes when a line with it comes from another player), invite=<name> (a
     // lobby host invites them), invited=accept|decline|ignore (answers an invite as said), noplay=1 (a lobby test
     // ends once an invite was answered, no match played)
+    void setTestDuel(bool duel) { test_.duel = duel; }
     void setTestExtras(const QString& players, const QString& say, const QString& expect, const QString& invite,
                        const QString& invited, bool noPlay);
     // more: lobby=watch (join the lobby to watch, the code file's or the list's first) with watch_after=<s> (only once
@@ -308,7 +312,7 @@ private:
         bool noPlay = false, said = false, sawOther = false, gotLine = false, inviteSent = false, joinedOnce = false;
         int watchMatches = 0, watched = 0, watchAfter = 0, rate = -1, checks = 0;
         bool tourWatch = false;  // tourwatch=1: a tournament copy must also have watched a bracket match to its end
-        bool koth = false, done = false;
+        bool koth = false, done = false, duel = false;  // duel=1: the host's lobby is a private match
         qint64 inMatchSince = 0;
         QHash<QString, QString> gameResult, serverResult;  // by match: the watching game's result, spectate_end's
         QString lastKoth;  // the King of the Hill state last logged

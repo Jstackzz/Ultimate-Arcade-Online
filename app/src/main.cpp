@@ -30,6 +30,7 @@
 //                                      no checkpoint out of step. hashlog: every copy appends the state's hash at
 //                                      each checkpoint of each match it plays or watches ("match <id> p1|p2|watch
 //                                      frame <n> state <hash>"), for tools/py/spectate_test.py
+//                [lobby=host duel=1]                   the host's lobby is a private match (one on one, a series)
 //                [lobby=host koth=1] [rate=<0-10>]   King of the Hill: the host makes one; joiners of a full one
 //                                      wait in line and watch (watch=<n>), the winner stays; rate: each win this
 //                                      copy watched gets that respect
@@ -164,6 +165,7 @@ static int OnlineTest(QGuiApplication& app, const QStringList& args)
                           kv.value("invited"), kv.value("noplay") == "1");
         hub.setTestWatch(kv.value("watch", "0").toInt(), kv.value("watch_after", "0").toInt(), kv.value("koth") == "1",
                          kv.value("rate", "-1").toInt());
+        hub.setTestDuel(kv.value("duel") == "1");
         hub.setTournamentTest(kv.value("tour"), kv.value("size", "8").toInt(), kv.value("double") == "1",
                               kv.value("start", "0").toInt(), kv.value("expect_place", "0").toInt(),
                               kv.value("codefile"), kv.value("tourwatch") == "1");

@@ -8,6 +8,10 @@ import QtQuick
 //
 // A ranked set left after a match counted is lost: LEAVE SET and BACK ask first. LEAVE (and LEAVE SET) end the series
 // and the search it came from goes on (online.willSearchOn); BACK ends it and nothing searches afterwards.
+//
+// A private match's series (series.lobby: the room's code, 1.10.4) is a Kasual one, with no search after it: LEAVE and
+// BACK take the player out of the room, the screen goes (in the game's window, which closes: the launcher's room screen
+// is under it), and so does it once the series is over (the other left: the player stays in the room, as its host).
 Item {
     id: root
     width: Theme.px(1200)
@@ -28,6 +32,7 @@ Item {
     readonly property bool busy: ["found", "connecting", "starting", "playing", "reporting", "finishing"].indexOf(phase) >= 0
     readonly property bool waiting: searching || busy
     readonly property bool betweenRanked: series.state === "between" && !!series.ranked
+    readonly property bool room: !!series.lobby   // a private match's series
     // asking before a ranked set is left ("how": the way out it was asked for, BACK or LEAVE SET)
     property bool confirming: false
     property string how: ""
@@ -52,6 +57,10 @@ Item {
     onSearchingChanged: if (searching) guard()
 
     SeriesText { id: words; series: root.series; account: online.account }
+    // a private match's series is over (the other left, or nobody asked for a rematch in time): the outcome shows a moment,
+    // then the window goes and the room is under it
+    onSeriesOverChanged: if (seriesOver && room && compact) overTimer.restart()
+    Timer { id: overTimer; interval: 3500; onTriggered: root.leave() }
     // the rank change stays up for a while: the search after a set (Settings, Search again) is on at once, and its
     // screen would otherwise hide it
     property bool rankShown: false
@@ -64,7 +73,10 @@ Item {
 
     function choose(label) {
         if (label === "REMATCH") online.rematch()
-        else if (label === "LEAVE") online.leaveSeries(true)                   // the set ends, the search goes on
+        else if (label === "LEAVE") {
+            online.leaveSeries(true)                   // the set ends, the search goes on (a room: the player leaves it)
+            if (room) { online.clearResult(); closeRequested() }
+        }
         else if (label === "LEAVE SET") { how = "set"; confirming = true; index = 0 }
         else if (label === "LEAVE THE SET") {
             confirming = false
@@ -118,7 +130,8 @@ Item {
             Text {  // in the game's window: which game and set
                 visible: root.compact
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: ((root.series.ranked ? "RANKED" : "KASUAL") + "  ·  " + (root.game.title || "")).toUpperCase()
+                text: ((root.room ? "PRIVATE MATCH" : root.series.ranked ? "RANKED" : "KASUAL") + "  ·  " +
+                       (root.game.title || "")).toUpperCase()
                 color: Theme.dim
                 font.family: Theme.font
                 font.pixelSize: Theme.px(22)

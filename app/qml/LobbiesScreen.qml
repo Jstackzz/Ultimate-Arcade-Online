@@ -2,7 +2,8 @@ import QtQuick
 import QtQuick.Controls
 
 // Lobbies for one game: make one (a room with a code, an optional password, or King of the Hill: the winner stays on,
-// the others wait in line) or join one from the list or by its code. A lobby whose two places are taken is watched:
+// the others wait in line, or a private match: one on one with a friend, who joins by its code or an invite, the score
+// going on from match to match) or join one from the list or by its code. A lobby whose two places are taken is watched:
 // each of its matches plays in this player's game window (a King of the Hill one puts them in line, watching). Online
 // Practice (practice: true) is the same with a private room for two, which a friend joins by its code alone. Once in a
 // lobby, its room screen takes over.
@@ -15,6 +16,7 @@ Item {
     readonly property var shown: online.lobbies.filter(l => l.game === root.game.id && l.mode === "kombat")
     readonly property var actionList: practice ? ["Make a practice room", "Join a friend's room by code"]
         : ["Make a lobby", "Make a lobby with a password"]
+              .concat(online.serverHas("duel") ? ["Make a private match (one on one)", "Make a one-on-one match anyone can join"] : [])
               .concat(online.serverHas("koth") ? ["Make a King of the Hill lobby"] : []).concat(["Join by code"])
     readonly property int actions: actionList.length
     readonly property int rows: actions + (practice ? 0 : shown.length)
@@ -22,7 +24,7 @@ Item {
     function full(l) { return l.players >= l.max_players || l.state === "in_match" }
     readonly property var rowLobby: row >= actions ? shown[row - actions] : null
     readonly property var prompts: [{action: "accept", text: !rowLobby ? "Select" : rowLobby.koth ? (full(rowLobby) ? "Get in line" : "Join")
-                                                         : full(rowLobby) ? "Watch" : "Join"},
+                                                         : rowLobby.duel ? "Join" : full(rowLobby) ? "Watch" : "Join"},
                                     {action: "option", text: "Refresh"}, {action: "back", text: "Back"}]
 
     function refresh() { if (!practice) online.refreshLobbies(root.game.id) }
@@ -38,8 +40,9 @@ Item {
         }
     }
 
-    function create(password, koth) {
-        online.createLobby(root.game.id, root.practice ? "sparring" : "kombat", password, koth === true)
+    function create(password, koth, duel, openToAll) {
+        online.createLobby(root.game.id, root.practice ? "sparring" : "kombat", password, koth === true, duel === true,
+                           openToAll === true)
     }
     function joinByCode() {
         app.keyboard("Lobby code (5 letters and digits)", "", false, 5, (code) => {
@@ -57,11 +60,14 @@ Item {
         if (act === "Make a lobby") create("")
         else if (act === "Make a lobby with a password")
             app.keyboard("Password for your lobby", "", false, 32, (pw) => create(pw), {keepCase: true})
+        else if (act === "Make a private match (one on one)") create("", false, true, false)
+        else if (act === "Make a one-on-one match anyone can join") create("", false, true, true)
         else if (act === "Make a King of the Hill lobby") create("", true)
         else if (act === "Join by code") joinByCode()
         else {
             const l = shown[i - actions]
             if (!l) return
+            if (l.duel && full(l)) { app.toast("That match has its two players"); return }  // one on one: no watching
             // a plain lobby that is full is watched; King of the Hill's join puts the player in line when it is
             const go = (pw) => { if (!l.koth && full(l)) online.watchLobby(l.id, pw); else online.joinLobby(l.id, pw) }
             if (l.locked)
@@ -161,7 +167,8 @@ Item {
                         onHovered: root.row = index + root.actions
                         onClicked: { root.row = index + root.actions; root.nav("accept") }
                         label: (modelData.locked ? "🔒 " : "") + modelData.name +
-                               (modelData.koth ? "   ♛ KING OF THE HILL" : "")
+                               (modelData.koth ? "   ♛ KING OF THE HILL" : "") +
+                               (modelData.duel ? "   ⚔ ONE ON ONE" : "")
                         kind: "info"
                         value: modelData.id + "   ·   " + modelData.players + "/" + modelData.max_players +
                                (modelData.koth && modelData.in_line > 0 ? "   ·   " + modelData.in_line + " IN LINE" : "") +

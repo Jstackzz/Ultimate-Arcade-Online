@@ -89,7 +89,9 @@ OnlineHub::OnlineHub(QObject* parent) : QObject(parent)
             test_.started = true;
             setPresence(test_.game, test_.game);
             if (test_.lobby == QLatin1String("host"))
-                QTimer::singleShot(500, this, [this] { createLobby(test_.game, test_.mode, QString(), test_.koth); });
+                QTimer::singleShot(500, this, [this] {
+                    createLobby(test_.game, test_.mode, QString(), test_.koth, test_.duel, false);
+                });
             else if (test_.lobby == QLatin1String("join") || test_.lobby == QLatin1String("watch"))
                 testPoll_.start(1000);
             else
@@ -757,10 +759,13 @@ void OnlineHub::refreshLobbies(const QString& game)
     send(msg);
 }
 
-void OnlineHub::createLobby(const QString& game, const QString& mode, const QString& password, bool koth)
+void OnlineHub::createLobby(const QString& game, const QString& mode, const QString& password, bool koth, bool duel,
+                            bool openToAll)
 {
     // King of the Hill: Kombat only (Online Practice is for two), and a server that has it
     koth = koth && mode != QLatin1String("sparring") && server_->serverHas(QStringLiteral("koth"));
+    // a private match: Kombat, no King of the Hill, no password, and a server that has it
+    duel = duel && !koth && mode == QLatin1String("kombat") && server_->serverHas(QStringLiteral("duel"));
     QJsonObject msg{{QStringLiteral("type"), QStringLiteral("lobby_create")},
                     {QStringLiteral("name"), tr("%1's lobby").arg(account())},
                     {QStringLiteral("game"), game},
@@ -772,6 +777,11 @@ void OnlineHub::createLobby(const QString& game, const QString& mode, const QStr
                     {QStringLiteral("death_traps"), false},
                     {QStringLiteral("koth"), koth},
                     {QStringLiteral("link"), server_->linkType()}};
+    if (duel) {
+        msg.insert(QStringLiteral("duel"), true);
+        msg.insert(QStringLiteral("private"), !openToAll);
+        msg.insert(QStringLiteral("password"), QString());  // none (the server drops one)
+    }
     if (match_->serverRttMs() >= 0)
         msg.insert(QStringLiteral("server_rtt"), match_->serverRttMs());
     send(msg);

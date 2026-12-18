@@ -14,6 +14,9 @@ Item {
     readonly property var lobby: online.lobby
     readonly property bool practice: lobby.mode === "sparring"
     readonly property bool koth: lobby.koth === true
+    // a private match (1.10.4): its two players alone, one on one; its matches after the first are a Kasual series' (the
+    // game's window shows its REMATCH and LEAVE: AfterMatch.qml), and no one watches
+    readonly property bool duel: lobby.duel === true
     readonly property var members: lobby.members || []
     readonly property var chatLines: lobby.chat || []
     readonly property var me: members.find(m => m.name === online.account) || ({})
@@ -35,17 +38,21 @@ Item {
     }
     readonly property bool compact: shownMembers.length > 5
     // the host can invite players who are free (INVITE: the server's list of them, InviteScreen)
-    readonly property bool canInvite: members.some(m => m.name === online.account && m.host) && online.serverHas("invite")
+    readonly property bool canInvite: members.some(m => m.name === online.account && m.host) && online.serverHas("invite") &&
+                                      (!duel || players.length < 2)  // (no invite goes out once it has its two players)
     // MK3D's lobby actions (MenuBridge::lobbyActions): a player readies; King of the Hill's line is joined and left, a
     // player steps aside to watch; in a plain lobby a spectator takes a free place (PLAY) and a player watches instead
     readonly property var buttons: {
         const b = []
+        // a private match with nobody in it yet: INVITE first, it is what the host is here for
+        if (duel && canInvite) b.push("INVITE")
         if (!spectating) b.push(online.lobbyReady ? "NOT READY" : "READY")
         if (koth) b.push(!spectating ? "WATCH" : myLine > 0 ? "LEAVE LINE" : "GET IN LINE")
+        else if (duel) { /* no watching: the room is for the two */ }
         else if (spectating && players.length < 2 && !inMatch) b.push("PLAY")
         else if (!spectating && !inMatch && !practice) b.push("WATCH")
         b.push("CHAT")
-        if (canInvite) b.push("INVITE")
+        if (canInvite && !duel) b.push("INVITE")
         b.push("LEAVE")
         return b
     }
@@ -104,6 +111,12 @@ Item {
                 t += "  ·  " + online.readySeconds + " S TO READY"
             return t
         }
+        if (duel) {
+            if (players.length < 2)
+                return lobby.private === false ? "WAITING FOR A SECOND PLAYER  ·  IT IS LISTED, OR GIVE A FRIEND THE CODE"
+                                               : "WAITING FOR YOUR FRIEND  ·  GIVE THEM THE CODE, OR INVITE THEM"
+            return "BOTH READY STARTS THE MATCH  ·  THE SCORE GOES ON FROM MATCH TO MATCH"
+        }
         if (players.length < 2) return spectating ? "YOU ARE WATCHING  ·  WAITING FOR A SECOND PLAYER" : "WAITING FOR A SECOND PLAYER"
         return spectating ? "YOU ARE WATCHING  ·  EACH MATCH PLAYS IN YOUR GAME" : "BOTH READY STARTS THE MATCH"
     }
@@ -128,7 +141,7 @@ Item {
         spacing: Theme.px(6)
         Text {
             text: (root.game.title || "").toUpperCase() + "  ·  " +
-                  (root.practice ? "ONLINE PRACTICE" : root.koth ? "KING OF THE HILL" : "LOBBY")
+                  (root.practice ? "ONLINE PRACTICE" : root.koth ? "KING OF THE HILL" : root.duel ? "PRIVATE MATCH" : "LOBBY")
             color: Theme.dim
             font.family: Theme.font
             font.pixelSize: Theme.px(22)
@@ -171,7 +184,7 @@ Item {
                 text: root.lobby.id || ""
                 color: Theme.goldLight
                 font.family: Theme.font
-                font.pixelSize: Theme.px(52)
+                font.pixelSize: Theme.px(root.duel ? 68 : 52)  // a private match is told to a friend by its code
                 font.weight: Font.Black
                 font.letterSpacing: Theme.px(8)
             }
