@@ -87,7 +87,7 @@ Item {
                          : ""
                     onChanged: (d) => {
                         if (index === 0) root.role = (root.role + 2 + d) % 2
-                        else if (index === 3) appSettings.inputDelay = Math.max(0, Math.min(6, appSettings.inputDelay + d))
+                        else if (index === 3) appSettings.inputDelay = Math.max(0, Math.min(4, appSettings.inputDelay + d))
                     }
                     onActivated: {
                         if (index === 1)

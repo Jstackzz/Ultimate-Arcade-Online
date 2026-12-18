@@ -89,8 +89,9 @@ Item {
              set: (i) => { appSettings.hideIp = i >= 1; appSettings.hideIpAlways = i === 2 },
              help: "The match goes through the server, so nobody sees your address, but the ping is higher. Unless the ping gets too high: " +
                    "over about 100 ms the server lets the two of you try each other directly, which shows your address. Always: never directly."},
-            {label: "Input delay", kind: "choice", values: ["0 frames", "1 frame", "2 frames", "3 frames", "4 frames", "5 frames", "6 frames"],
-             get: () => appSettings.inputDelay, set: (i) => appSettings.inputDelay = i},
+            {label: "Input delay", kind: "choice", values: ["0 frames", "1 frame", "2 frames", "3 frames", "4 frames"],
+             get: () => Math.min(4, appSettings.inputDelay), set: (i) => appSettings.inputDelay = i,
+             help: "The match uses the larger of the two players' delays, and more when the ping needs it."},
             {label: "Game port (UDP)", kind: "text", value: () => String(appSettings.netPort),
              edit: () => root.app.keyboard("UDP port", String(appSettings.netPort), true, 5,
                                            (t) => { const p = parseInt(t); if (p > 1023 && p < 65536) appSettings.netPort = p })},
