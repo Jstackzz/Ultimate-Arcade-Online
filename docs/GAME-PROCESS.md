@@ -80,10 +80,13 @@ game at once. Settings changed in the launcher reach the game with `settings`.
 Both programs open the controllers through SDL, each with `SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS`, so who listens
 is decided by each program, not by the focus:
 
-- the **launcher** ignores the controllers while a game is open, except while the launcher is the active window and
+- the **launcher** ignores the controllers while a game is open, except while the launcher is the window in front and
   the game is a local one (which has paused, as it does when it loses the focus): then they drive the menus again;
-- the **game** has them while its window is the active one, and all through an online match (Direct Connect or a
-  server match) whether its window is active or not: an online match cannot pause.
+- the **game** has them while its window is the one in front, and all through an online match (Direct Connect or a
+  server match) whether its window is in front or not: an online match cannot pause.
+
+"In front" is Windows' foreground window (`InputHub::inFrontOnly`, checked with `GetForegroundWindow` as the pads are
+read), not only Qt's `active`: each program has an active window of its own, so both would count as active at once.
 
 Mouse and keyboard follow the focus, as Windows gives them. A button held while the controllers change hands counts in
 the program that takes them only once it is let go of and pressed again (the A that started a game, the one that ended
