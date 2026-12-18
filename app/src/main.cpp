@@ -59,10 +59,15 @@
 #include "online/OnlineHub.h"
 #include "online/Upnp.h"
 
+#include <QCryptographicHash>
+#include <QDir>
 #include <QFileInfo>
 #include <QFont>
 #include <QGuiApplication>
 #include <QKeyEvent>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QLockFile>
 #include <QMap>
 #include <QMouseEvent>
 #include <QWheelEvent>
@@ -73,6 +78,10 @@
 #include <QWindow>
 #include <QScreen>
 #include <QTimer>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -226,6 +235,42 @@ int main(int argc, char* argv[])
     app.setFont(font);
 
     Settings settings;
+
+    // One copy at a time per data folder (so tests with their own MKA_DATA_DIR run side by side). A second copy brings
+    // the first one forward and leaves; it does not start a game or sign in, so it never takes the first one's account
+    // from it. --shot (a picture of a screen, next to the player's own copy) and the test modes above skip this.
+    QLockFile instanceLock(settings.dataDir() + QStringLiteral("/app.lock"));
+    QLocalServer instanceServer;
+    const QString instanceName = QStringLiteral("UltimateArcadeOnline-") +
+        QString::fromLatin1(QCryptographicHash::hash(QDir::cleanPath(settings.dataDir()).toLower().toUtf8(),
+                                                     QCryptographicHash::Sha1).toHex().left(20));
+    if (!args.contains(QStringLiteral("--shot"))) {
+        QDir().mkpath(settings.dataDir());
+        instanceLock.setStaleLockTime(0);  // (a lock whose owner is gone is stale anyway)
+        // a copy that has just updated itself waits for the old one to close
+        const bool updated = args.contains(QStringLiteral("--updated")) || args.contains(QStringLiteral("--update-failed"));
+        if (!instanceLock.tryLock(updated ? 30000 : 200)) {
+            qint64 pid = 0;
+            QString host, name;
+#ifdef Q_OS_WIN
+            if (instanceLock.getLockInfo(&pid, &host, &name) && pid > 0)
+                AllowSetForegroundWindow(static_cast<DWORD>(pid));  // this one was started by the player: the first may come up
+#endif
+            QLocalSocket first;
+            first.connectToServer(instanceName);
+            if (first.waitForConnected(1500)) {
+                first.write("front\n");
+                first.waitForBytesWritten(1500);
+                first.disconnectFromServer();
+            }
+            fprintf(stdout, "Ultimate Arcade Online is open already: brought forward\n");
+            return 0;
+        }
+        QLocalServer::removeServer(instanceName);
+        if (!instanceServer.listen(instanceName))
+            applog::write(QStringLiteral("a second copy cannot be told to bring this one forward: %1").arg(instanceServer.errorString()));
+    }
+
     InputHub input;
     Training training(&settings);
     GameSession session(&input);
@@ -286,6 +331,18 @@ int main(int argc, char* argv[])
     }
 
     QQmlApplicationEngine engine;
+    // a second copy was started: this one comes forward (the game's window while a game is open, else the menus')
+    QObject::connect(&instanceServer, &QLocalServer::newConnection, &app, [&instanceServer, &engine] {
+        while (QLocalSocket* c = instanceServer.nextPendingConnection()) c->deleteLater();
+        applog::write(QStringLiteral("a second copy was started: this one comes forward"));
+        for (QWindow* w : QGuiApplication::allWindows())
+            if (w->objectName() == QLatin1String("gameWindow") && w->isVisible()) {
+                QMetaObject::invokeMethod(w, "bringForward");
+                return;
+            }
+        if (!engine.rootObjects().isEmpty())
+            QMetaObject::invokeMethod(engine.rootObjects().first(), "comeForward");
+    });
     engine.rootContext()->setContextProperty("upnp", &upnp);
     engine.rootContext()->setContextProperty("appSettings", &settings);
     engine.rootContext()->setContextProperty("input", &input);
