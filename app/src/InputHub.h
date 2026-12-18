@@ -33,6 +33,9 @@ class InputHub : public QObject {
     // every controller: each is told when they are its own). Off: nothing a controller does reaches this app, neither
     // the menus nor a game; the keyboard follows the window's focus by itself
     Q_PROPERTY(bool controllersOn READ controllersOn WRITE setControllersOn NOTIFY controllersOnChanged)
+    // the controllers only while this program's window is the one in front (with controllersOn): the launcher while a
+    // game is open, a local game's window
+    Q_PROPERTY(bool inFrontOnly READ inFrontOnly WRITE setInFrontOnly NOTIFY inFrontOnlyChanged)
 
 public:
     explicit InputHub(QObject* parent = nullptr);
@@ -66,6 +69,8 @@ public:
     Q_INVOKABLE void clearKeys();
     bool controllersOn() const { return controllersOn_.load(); }
     void setControllersOn(bool on);
+    bool inFrontOnly() const { return inFrontOnly_.load(); }
+    void setInFrontOnly(bool on);
 
     int padCount() const { return int(open_.size()); }
     QStringList padNames() const;
@@ -86,6 +91,7 @@ signals:
     void padsChanged();
     void gameModeChanged();
     void controllersOnChanged();
+    void inFrontOnlyChanged();
     void bindingsChanged();
     void listeningChanged();
     // listening is over: what came of it, for a toast ("HIGH PUNCH: RB (swapped with RUN)"); empty when cancelled
@@ -125,6 +131,9 @@ private:
     // refreshPads both make the pads from them
     mutable std::mutex padLock_;
     std::atomic<bool> controllersOn_{true};
+    std::atomic<bool> inFrontOnly_{false};
+    bool padsHere() const;  // the controllers are this program's now
+    bool padsWereHere_ = false;  // at the last makePads (under padLock_)
     std::atomic<bool> gameModeOn_{false};  // gameMode_, for the game thread
     QTimer timer_;
     bool ok_ = false;

@@ -14,6 +14,8 @@
 
 #include <SDL3/SDL.h>
 
+#include <windows.h>
+
 namespace {
 
 qint64 NowMs() { return QDateTime::currentMSecsSinceEpoch(); }
@@ -201,14 +203,8 @@ void InputHub::setControllersOn(bool on)
     if (controllersOn_.load() == on)
         return;
     {
-        // as when a game takes the controllers: a button held at the switch is not this app's until let go (the A
-        // that started a game in the launcher, the one that ended it in the game's window)
-        constexpr uint16_t kStick = pad::Up | pad::Down | pad::Left | pad::Right;
         std::lock_guard<std::mutex> lock(padLock_);
         controllersOn_ = on;
-        for (size_t i = 0; i < 2; i++)
-            latched_[i] = on && i < open_.size()
-                              ? uint16_t(PadBits(open_[i].pad, controls_[i], open_[i].triggerHeld) & ~kStick) : 0;
     }
     heldNav_.clear();
     stickDir_[0] = stickDir_[1] = 0;
@@ -217,6 +213,28 @@ void InputHub::setControllersOn(bool on)
     updatePads();
     emit controllersOnChanged();
 }
+
+void InputHub::setInFrontOnly(bool on)
+{
+    if (inFrontOnly_.load() == on)
+        return;
+    inFrontOnly_ = on;
+    updatePads();
+    emit inFrontOnlyChanged();
+}
+
+// this program's window is the one in front (Windows' foreground window, not only the active one of this program's
+// thread: two programs can each have an active window, only one is in front)
+static bool InFront()
+{
+    const HWND fg = GetForegroundWindow();
+    DWORD pid = 0;
+    if (fg)
+        GetWindowThreadProcessId(fg, &pid);
+    return pid == GetCurrentProcessId();
+}
+
+bool InputHub::padsHere() const { return controllersOn_.load() && (!inFrontOnly_.load() || InFront()); }
 
 void InputHub::clearKeys()
 {
@@ -227,7 +245,7 @@ void InputHub::clearKeys()
 
 void InputHub::navPress(const QString& action)
 {
-    if (gameMode_ || listen_.active || !controllersOn_.load())
+    if (gameMode_ || listen_.active || !padsHere())
         return;
     if (action == QLatin1String("back")) {
         const qint64 now = NowMs();
@@ -330,7 +348,16 @@ void InputHub::refreshPads()
 void InputHub::makePads()
 {
     uint16_t p[2] = {keyboard_.load(), 0};
-    if (controllersOn_.load()) {
+    // the controllers come to this program (a game took them, or they came back to the launcher): a button held then
+    // is not this program's until let go (the A that started a game in the launcher, the one that ended it there)
+    const bool here = padsHere();
+    if (here && !padsWereHere_) {
+        constexpr uint16_t kStick = pad::Up | pad::Down | pad::Left | pad::Right;
+        for (size_t i = 0; i < 2; i++)
+            latched_[i] = i < open_.size() ? uint16_t(PadBits(open_[i].pad, controls_[i], open_[i].triggerHeld) & ~kStick) : 0;
+    }
+    padsWereHere_ = here;
+    if (here) {
         for (size_t i = 0; i < open_.size() && i < 2; i++) {
             const uint16_t b = PadBits(open_[i].pad, controls_[i], open_[i].triggerHeld);
             latched_[i] &= b;  // let go: the game's again
@@ -361,7 +388,7 @@ void InputHub::poll()
             closePad(e.gdevice.which);
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
-            if (!controllersOn_.load()) {
+            if (!padsHere()) {
                 InputLog(QStringLiteral("button %1 ignored (the controllers are the other app's)").arg(e.gbutton.button));
                 break;  // the other app's (the launcher's or the game's)
             }
@@ -401,7 +428,7 @@ void InputHub::poll()
             break;
         }
         case SDL_EVENT_GAMEPAD_BUTTON_UP:
-            if (!controllersOn_.load())
+            if (!padsHere())
                 break;
             if (e.gbutton.button == SDL_GAMEPAD_BUTTON_EAST || e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK) {
                 backDown_ = false;
@@ -420,7 +447,7 @@ void InputHub::poll()
     if (listen_.active)
         pollListening();
 
-    if (gameMode_ || open_.empty() || listen_.active || !controllersOn_.load())
+    if (gameMode_ || open_.empty() || listen_.active || !padsHere())
         return;
     // the first controller's left stick steers the menus too, with the same repeat as a held d-pad
     const int lx = SDL_GetGamepadAxis(open_.front().pad, SDL_GAMEPAD_AXIS_LEFTX);

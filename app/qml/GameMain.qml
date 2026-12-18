@@ -36,6 +36,9 @@ Window {
         property: "controllersOn"
         value: gw.visible && (gw.active || gw.testActive || gw.netGame)
     }
+    // a local game's: only while its window is the one in front (Windows can leave two programs each with an active
+    // window; only one is in front)
+    Binding { target: input; property: "inFrontOnly"; value: !gw.netGame && !gw.testActive }
 
     // how it stands, for the launcher (its banner, its controllers, Presence)
     function report() { gameLink.windowState(visible, set, mode, active || testActive) }

@@ -31,6 +31,7 @@ Window {
     readonly property bool gameOpen: gameHost.open  // a game is running in its window (or on its way)
     // the controllers: these menus' unless a game has them (InputHub's controllersOn; the game's process has its own)
     Binding { target: input; property: "controllersOn"; value: !win.gameOpen || (win.active && gameHost.local) }
+    Binding { target: input; property: "inFrontOnly"; value: win.gameOpen }  // and only while it is the one in front
 
     Binding { target: Theme; property: "s"; value: Math.min(win.width / 1920, win.height / 1080) }
 

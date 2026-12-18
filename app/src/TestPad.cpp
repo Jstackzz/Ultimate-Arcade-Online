@@ -4,10 +4,13 @@
 #include <QMap>
 #include <QStringList>
 #include <QTimer>
+#include <QWindow>
 
 #include <cstdio>
 
 #include <SDL3/SDL.h>
+
+#include <windows.h>
 
 void TestPad::disableRealPads()
 {
@@ -61,4 +64,20 @@ void TestPad::press(const QString& spec)
     SDL_Joystick* joy = joy_;
     QTimer::singleShot(ms, Qt::PreciseTimer, QCoreApplication::instance(),
                        [joy, button] { SDL_SetJoystickVirtualButton(joy, button, false); });
+}
+
+void TestPad::bringToFront(QWindow* window)
+{
+    if (!window)
+        return;
+    const HWND hwnd = reinterpret_cast<HWND>(window->winId());
+    const HWND before = GetForegroundWindow();
+    const DWORD fgThread = before ? GetWindowThreadProcessId(before, nullptr) : 0;
+    const DWORD me = GetCurrentThreadId();
+    if (fgThread && fgThread != me)
+        AttachThreadInput(me, fgThread, TRUE);
+    SetForegroundWindow(hwnd);
+    SetFocus(hwnd);
+    if (fgThread && fgThread != me)
+        AttachThreadInput(me, fgThread, FALSE);
 }

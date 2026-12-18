@@ -356,7 +356,8 @@ int main(int argc, char* argv[])
         // screen as F11 does; "key:altenter" is Alt+Enter as the keyboard gives it to the window the player is in),
         // "type:<text>" (typed into the on-screen keyboard, as a keyboard does) and
         // "snap:<name>" (a picture now, out-<name>.png beside the last one), "focus:launcher" and "focus:game" (that
-        // window is brought forward and made the active one, as Alt+Tab would; both windows' states are printed), and the
+        // window is brought forward and made the active one, as Alt+Tab would; both windows' states are printed), "close:game"
+        // (the game's window closed as its X does), and the
         // mouse, in the window's own pixels, as real QMouseEvents and QWheelEvents sent to the window: "move:x,y",
         // "click:x,y" (the pointer moves there, then a press and a release), "rclick:x,y", "mdown:x,y" and "mup:x,y" (a
         // press held across a wait:, as MATCH FOUND's decline wants), "wheel:x,y,n" (n notches, positive up); a g in front
@@ -404,16 +405,23 @@ int main(int argc, char* argv[])
                 t += 300;  // the picture before the next step
                 continue;
             }
+            if (s == QLatin1String("close:game")) {  // the game's window closed as its X does
+                QTimer::singleShot(t, Qt::PreciseTimer, win, [toGame] { toGame(QStringLiteral("close")); });
+                t += 700;
+                continue;
+            }
             if (s.startsWith(QLatin1String("focus:"))) {
                 const bool game = s.mid(6) == QLatin1String("game");
-                QTimer::singleShot(t, Qt::PreciseTimer, win, [win, game, host] {
+                QTimer::singleShot(t, Qt::PreciseTimer, win, [win, game, host, toGame] {
                     if (game) {
                         host->bringForward();
+                        toGame(QStringLiteral("front"));  // and in front for real, as the player's Alt+Tab puts it
                     } else {
                         if (win->visibility() == QWindow::Minimized)
                             win->showNormal();
                         win->raise();
                         win->requestActivate();
+                        TestPad::bringToFront(win);  // in front for real, as the player's Alt+Tab puts it
                     }
                     // the state once the switch has happened
                     QTimer::singleShot(400, win, [win, game, host] {

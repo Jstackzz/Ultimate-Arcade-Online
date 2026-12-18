@@ -251,8 +251,13 @@ void GameLink::runStep(const QString& s)
         if (input_)
             emit input_->nav(s.mid(4));
     } else if (s == QLatin1String("front")) {
-        if (w && w->isVisible())
+        if (w && w->isVisible()) {
             QMetaObject::invokeMethod(w, "bringForward");
+            TestPad::bringToFront(w);  // in front for real, as the player's Alt+Tab puts it
+        }
+    } else if (s == QLatin1String("close")) {
+        if (w && w->isVisible())
+            w->close();  // as its X (or Alt+F4) does: GameMain's onClosing decides
     } else if (s == QLatin1String("f11")) {
         if (w)
             QMetaObject::invokeMethod(w, "toggleFullScreen");
