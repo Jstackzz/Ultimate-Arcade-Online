@@ -897,14 +897,14 @@ void OnlineHub::chat(const QString& text)
 
 // --------------------------------------------------------------------------------------- leaderboard, profile
 
-void OnlineHub::loadBoard(const QString& game)
+void OnlineHub::loadBoard(const QString& game, const QString& by)
 {
     send({{QStringLiteral("type"), QStringLiteral("leaderboard")},
           {QStringLiteral("game"), game},
           {QStringLiteral("mode"), QStringLiteral("kombat")},
           {QStringLiteral("limit"), 100},
           {QStringLiteral("offset"), 0},
-          {QStringLiteral("by"), QStringLiteral("elo")}});
+          {QStringLiteral("by"), by == QLatin1String("respect") ? by : QStringLiteral("elo")}});
 }
 
 void OnlineHub::loadProfile(const QString& name)

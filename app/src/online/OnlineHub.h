@@ -169,7 +169,8 @@ public:
     // once the match is over, so it goes out then
     Q_INVOKABLE void standDown();
 
-    Q_INVOKABLE void loadBoard(const QString& game);
+    // by: "elo" (Ranked) or "respect" (the Respect Points King of the Hill spectators gave); the answer says which it is
+    Q_INVOKABLE void loadBoard(const QString& game, const QString& by = QStringLiteral("elo"));
     Q_INVOKABLE void loadProfile(const QString& name = QString());
 
     // presence (docs/PROTOCOL.md 1.14): the game the menus are on (game) and the one the player is in ("" none: the
