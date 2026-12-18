@@ -3,9 +3,12 @@ import QtQuick.Window
 
 // The game's window: the whole of UltimateArcadeGame.exe's screen, a program apart from the launcher (its own taskbar
 // entry, so a stream can capture it alone). It hosts GameScreen (the picture, the pause menu, the online banners) from
-// the moment a game starts until it ends; then it goes and the launcher comes back. Its display follows the games'
-// setting (full screen or a window, F11 or Alt+Enter switches it); as a window it keeps its own place. The launcher
-// tells it what to play (GameLink: open, switchTo, bringForward, close_); it tells the launcher how it stands (report).
+// the moment a game starts until it ends; then it goes and the launcher comes back. Between the matches of an online
+// series it stays and shows the series' screen (AfterMatch.qml, mode "after": REMATCH and LEAVE, the score), so no window
+// closes and opens between two matches; the next match, or the search that goes on, takes it over in place. Its display
+// follows the games' setting (full screen or a window, F11 or Alt+Enter switches it); as a window it keeps its own
+// place. The launcher tells it what to play (GameLink: open, switchTo, bringForward, close_); it tells the launcher how
+// it stands (report).
 // The controllers are its own while it is the window the player is in, and in an online match always (the launcher
 // leaves them alone then: InputHub's controllersOn on both sides).
 Window {
@@ -16,6 +19,7 @@ Window {
     property bool testActive: false   // --latency-test: plays on as the active window does, focus or not
     property bool exiting: false      // the process is ending: its X closes it
     readonly property var screenItem: loader.item   // the GameScreen, while a game is on
+    readonly property var afterItem: after.item     // the series' screen, between two matches of an online series
     readonly property bool netGame: mode === "link" || mode === "net"  // (not "online": that name is the online state)
     readonly property string gameTitle: {
         const g = library.games.find(g => g.set === set)
@@ -61,6 +65,7 @@ Window {
     // a game was started (emu.play or playNet was called); its screen was set by GameLink (the launcher's)
     function open(forSet, forMode) {
         loader.active = false
+        after.active = false
         set = forSet
         mode = forMode
         const r = appSettings.gameWindowPlace(minimumWidth, minimumHeight, gw)
@@ -76,16 +81,27 @@ Window {
         showDisplay()   // sets visibility, which shows the window (it is hidden until then)
         bringForward()
     }
-    // an online match the server set up comes to the window a local game is in (Training while a search waited): the
-    // game's screen changes, the window stays as it is (GameSession::playLink stopped that game for the match's)
+    // an online match the server set up comes to the window a local game is in (Training while a search waited), or the
+    // series' screen (the search after a series: Training): the game's screen changes, the window stays as it is
+    // (GameSession::playLink stopped that game for the match's)
     function switchTo(forSet, forMode) {
         loader.active = false
+        after.active = false
         set = forSet
         mode = forMode
         loader.active = true
         settle()
         bringForward()
     }
+    // the match is over and the series goes on (or its outcome is to be seen): its screen takes the game's place
+    function showAfter() {
+        loader.active = false
+        after.active = true
+        mode = "after"
+        settle()
+    }
+    // the series' screen is left: the window goes (and with it the series, which AfterMatch has ended)
+    function leaveAfter() { close_() }
     function bringForward() {
         if (visibility === Window.Minimized) visibility = fullScreen ? Window.FullScreen : Window.Windowed
         raise()
@@ -99,6 +115,7 @@ Window {
         gameLink.allowLauncher()   // the launcher may take the foreground now
         visibility = Window.Hidden
         loader.active = false
+        after.active = false
     }
     // GameScreen's way out (QUIT TO MENU, LEAVE MATCH, the end screen)
     function leaveGame() {
@@ -113,14 +130,23 @@ Window {
             if (gw.visible && gw.mode !== "link") gw.switchTo(set, "link")  // it took the emulator: the window too
             else if (!gw.visible) gw.open(set, "link")
         }
+        // the match's game is back at its hold point: a series that goes on (REMATCH, a ranked set's next match), or one
+        // that is over with the search going on after it, keeps the window; any other end closes it
         function onLinkParked() {
-            if (gw.visible && gw.mode === "link") gw.close_()
+            if (!gw.visible || gw.mode !== "link") return
+            const s = online.series.state
+            // (the search that goes on may have started already: willSearchOn is spent then)
+            if (s === "between" || (s === "over" && (online.willSearchOn || online.phase === "searching"))) gw.showAfter()
+            else gw.close_()
         }
     }
     // the controllers and keys steer the game's own menus
     Connections {
         target: input
-        function onNav(a) { if (gw.screenItem) gw.screenItem.nav(a) }
+        function onNav(a) {
+            if (gw.screenItem) gw.screenItem.nav(a)
+            else if (gw.afterItem) gw.afterItem.nav(a)
+        }
         function onPauseRequested() { if (gw.screenItem) gw.screenItem.pauseRequested() }
     }
 
@@ -137,6 +163,7 @@ Window {
         if (!visible || exiting) return
         close.accepted = false
         if (screenItem) screenItem.closeRequested()
+        else if (afterItem) afterItem.closeRequested()  // the series' screen: leaving it ends the series
         else close_()
     }
     // the player went to another window: a local game pauses; an online match cannot, it runs on
@@ -180,7 +207,8 @@ Window {
             anchors.fill: parent
             acceptedButtons: Qt.NoButton
             hoverEnabled: true
-            cursorShape: gw.screenItem && (gw.screenItem.menuOpen || gw.screenItem.endReason !== "" || online.canRate)
+            cursorShape: gw.afterItem || (gw.screenItem && (gw.screenItem.menuOpen || gw.screenItem.endReason !== "" ||
+                                                            online.canRate))
                          ? Qt.ArrowCursor : Qt.BlankCursor
         }
 
@@ -194,6 +222,27 @@ Window {
                 mode: gw.mode
                 windowActive: gw.active || gw.testActive
                 unit: 1
+            }
+        }
+        // between two matches of an online series (mode "after"): the series' screen, over black
+        Loader {
+            id: after
+            anchors.fill: parent
+            active: false
+            sourceComponent: Item {
+                id: afterScreen
+                readonly property var game: library.games.find(g => g.set === gw.set) || ({})
+                function nav(a) { panel.nav(a) }
+                function closeRequested() { panel.back() }   // the X: as B is (a ranked set asks first)
+                Rectangle { anchors.fill: parent; color: "black" }
+                MouseBack {}   // a right click is B
+                AfterMatch {
+                    id: panel
+                    anchors.centerIn: parent
+                    compact: true
+                    game: afterScreen.game
+                    onCloseRequested: gw.leaveAfter()
+                }
             }
         }
     }

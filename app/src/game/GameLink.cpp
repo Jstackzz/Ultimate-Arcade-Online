@@ -154,16 +154,22 @@ void GameLink::onMessage(const QJsonObject& m)
     if (t == QLatin1String("play")) {
         if (!session_ || !window_)
             return;
+        // the window of a series between two matches is up already: the game takes its place there (Training for the
+        // search that goes on), the window stays as it is
+        const bool shown = window_->isVisible();
         placeNear(m.value(QStringLiteral("launcher")));
         session_->play(str("set"), str("mode"));
-        QMetaObject::invokeMethod(window_, "open", Q_ARG(QVariant, str("set")), Q_ARG(QVariant, str("mode")));
+        QMetaObject::invokeMethod(window_, shown ? "switchTo" : "open", Q_ARG(QVariant, str("set")),
+                                  Q_ARG(QVariant, str("mode")));
     } else if (t == QLatin1String("net")) {
         if (!session_ || !window_)
             return;
+        const bool shown = window_->isVisible();
         placeNear(m.value(QStringLiteral("launcher")));
         session_->playNet(str("set"), m.value(QStringLiteral("side")).toInt(), m.value(QStringLiteral("port")).toInt(),
                           str("peer"), m.value(QStringLiteral("delay")).toInt());
-        QMetaObject::invokeMethod(window_, "open", Q_ARG(QVariant, str("set")), Q_ARG(QVariant, QStringLiteral("net")));
+        QMetaObject::invokeMethod(window_, shown ? "switchTo" : "open", Q_ARG(QVariant, str("set")),
+                                  Q_ARG(QVariant, QStringLiteral("net")));
     } else if (t == QLatin1String("front")) {
         if (window_ && window_->isVisible())
             QMetaObject::invokeMethod(window_, "bringForward");

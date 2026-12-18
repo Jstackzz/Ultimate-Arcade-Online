@@ -28,7 +28,10 @@ Window {
     property string wantPreview: ""
     property bool quitting: false
     property bool askedForAccount: false  // this run's PRESS START asked a new PC for an account already
-    readonly property bool gameOpen: gameHost.open  // a game is running in its window (or on its way)
+    readonly property bool gameOpen: gameHost.open  // the game's window is up
+    // a game is on in it: not between the matches of an online series (its screen, REMATCH or LEAVE: AfterMatch.qml),
+    // where a game starts in the same window
+    readonly property bool gamePlaying: gameOpen && gameHost.mode !== "after"
     // the controllers: these menus' unless a game has them (InputHub's controllersOn; the game's process has its own)
     Binding { target: input; property: "controllersOn"; value: !win.gameOpen || (win.active && gameHost.local) }
     Binding { target: input; property: "inFrontOnly"; value: win.gameOpen }  // and only while it is the one in front
@@ -121,13 +124,13 @@ Window {
     // a game opens in the game's own program and window; one game at a time, so a second start brings the running
     // game's window forward instead. The screens' preview stops meanwhile
     function startGame(set, mode) {
-        if (gameOpen) { gameHost.bringForward(); return }
+        if (gamePlaying) { gameHost.bringForward(); return }
         previewTimer.stop()
         if (emu.mode === "preview") emu.stop()
         gameHost.play(set, mode)
     }
     function startNetGame(set, side, port, peer, delay) {
-        if (gameOpen) { gameHost.bringForward(); return }
+        if (gamePlaying) { gameHost.bringForward(); return }
         previewTimer.stop()
         if (emu.mode === "preview") emu.stop()
         gameHost.playNet(set, side, port, peer, delay)

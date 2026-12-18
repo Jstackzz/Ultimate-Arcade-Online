@@ -103,6 +103,8 @@ qt_add_qml_module(MKArcade
         qml/AccountChip.qml
         qml/OpponentFound.qml
         qml/QuietStart.qml
+        qml/AfterMatch.qml
+        qml/SeriesText.qml
         qml/UpdatePrompt.qml
         qml/SignInScreen.qml
         qml/MatchScreen.qml
@@ -156,6 +158,8 @@ qt_add_qml_module(MKArcadeGame
         qml/Toast.qml
         qml/OpponentFound.qml
         qml/QuietStart.qml
+        qml/AfterMatch.qml
+        qml/SeriesText.qml
         qml/RatePanel.qml
         qml/SearchOverlay.qml)
 

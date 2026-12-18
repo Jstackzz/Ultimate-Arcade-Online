@@ -25,7 +25,8 @@ GameHost* g_host = nullptr;
 
 // what the game's screens may ask of the online hub (OnlineHub.h): its search's and match's buttons there
 const char* const kOnlineCalls[] = {"accept",       "decline",    "declineAndSearchOn", "cancelSearch",
-                                    "standDown",    "stopWatching", "leaveLobby",       "rate"};
+                                    "standDown",    "stopWatching", "leaveLobby",       "rate",
+                                    "rematch",      "leaveSeries",  "clearResult"};
 }  // namespace
 
 GameHost::GameHost(Settings* settings, QObject* parent) : QObject(parent), settings_(settings)
@@ -101,6 +102,11 @@ void GameHost::sendOnline()
         {QStringLiteral("acceptSeconds"), p("acceptSeconds").toInt()},
         {QStringLiteral("autoAccepted"), p("autoAccepted").toBool()},
         {QStringLiteral("matchStage"), p("matchStage").toString()},
+        {QStringLiteral("account"), p("account").toString()},
+        {QStringLiteral("series"), QJsonObject::fromVariantMap(p("series").toMap())},
+        {QStringLiteral("seriesSeconds"), p("seriesSeconds").toInt()},
+        {QStringLiteral("result"), QJsonObject::fromVariantMap(p("result").toMap())},
+        {QStringLiteral("willSearchOn"), p("willSearchOn").toBool()},
         {QStringLiteral("lobby"), QJsonObject{{QStringLiteral("id"), lobby.value(QStringLiteral("id")).toString()},
                                               {QStringLiteral("rating"), QJsonObject::fromVariantMap(
                                                                              lobby.value(QStringLiteral("rating")).toMap())}}},
@@ -373,7 +379,10 @@ void GameHost::onMessage(const QJsonObject& m)
             known = known || name == QLatin1String(c);
         if (online_ && known) {
             const QByteArray method = name.toLatin1();
-            if (m.contains(QStringLiteral("arg")))
+            if (name == QLatin1String("leaveSeries"))  // the search it came from goes on (LEAVE) or not (BACK)
+                QMetaObject::invokeMethod(online_, method.constData(),
+                                          Q_ARG(bool, m.value(QStringLiteral("arg")).toBool(true)));
+            else if (m.contains(QStringLiteral("arg")))
                 QMetaObject::invokeMethod(online_, method.constData(), Q_ARG(int, m.value(QStringLiteral("arg")).toInt()));
             else
                 QMetaObject::invokeMethod(online_, method.constData());

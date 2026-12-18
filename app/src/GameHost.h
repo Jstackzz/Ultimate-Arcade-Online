@@ -26,7 +26,9 @@ class GameHost : public QObject {
     // the game's window is up (or on its way: from the moment a game is chosen)
     Q_PROPERTY(bool open READ open NOTIFY windowChanged)
     Q_PROPERTY(QString set READ set NOTIFY windowChanged)
-    Q_PROPERTY(QString mode READ mode NOTIFY windowChanged)  // arcade, versus, training, net (Direct Connect), link
+    // arcade, versus, training, net (Direct Connect), link (a server match), after (between the matches of a series: its
+    // screen, no game in the window)
+    Q_PROPERTY(QString mode READ mode NOTIFY windowChanged)
     Q_PROPERTY(bool local READ local NOTIFY windowChanged)   // a local game: it pauses when its window is left
     Q_PROPERTY(bool active READ active NOTIFY windowChanged) // the game's window is the one the player is in
 
@@ -53,7 +55,9 @@ public:
     bool open() const { return open_; }
     QString set() const { return set_; }
     QString mode() const { return mode_; }
-    bool local() const { return open_ && mode_ != QLatin1String("link") && mode_ != QLatin1String("net"); }
+    bool local() const {
+        return open_ && mode_ != QLatin1String("link") && mode_ != QLatin1String("net") && mode_ != QLatin1String("after");
+    }
     bool active() const { return active_; }
     qint64 pid() const;
     bool running() const { return proc_ && proc_->state() != QProcess::NotRunning; }

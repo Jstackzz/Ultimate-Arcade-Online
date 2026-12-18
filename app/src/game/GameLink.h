@@ -34,6 +34,11 @@ class OnlineMirror : public QObject {
     Q_PROPERTY(int acceptSeconds READ acceptSeconds NOTIFY changed)
     Q_PROPERTY(bool autoAccepted READ autoAccepted NOTIFY changed)
     Q_PROPERTY(QString matchStage READ matchStage NOTIFY changed)
+    Q_PROPERTY(QString account READ account NOTIFY changed)
+    Q_PROPERTY(QVariantMap series READ series NOTIFY changed)
+    Q_PROPERTY(int seriesSeconds READ seriesSeconds NOTIFY changed)
+    Q_PROPERTY(QVariantMap result READ result NOTIFY changed)
+    Q_PROPERTY(bool willSearchOn READ willSearchOn NOTIFY changed)
     Q_PROPERTY(QVariantMap lobby READ lobby NOTIFY changed)
     Q_PROPERTY(bool canRate READ canRate NOTIFY changed)
     Q_PROPERTY(int rateSeconds READ rateSeconds NOTIFY changed)
@@ -52,6 +57,11 @@ public:
     int acceptSeconds() const { return s_.value(QStringLiteral("acceptSeconds")).toInt(); }
     bool autoAccepted() const { return s_.value(QStringLiteral("autoAccepted")).toBool(); }
     QString matchStage() const { return s_.value(QStringLiteral("matchStage")).toString(); }
+    QString account() const { return s_.value(QStringLiteral("account")).toString(); }
+    QVariantMap series() const { return s_.value(QStringLiteral("series")).toObject().toVariantMap(); }
+    int seriesSeconds() const { return s_.value(QStringLiteral("seriesSeconds")).toInt(); }
+    QVariantMap result() const { return s_.value(QStringLiteral("result")).toObject().toVariantMap(); }
+    bool willSearchOn() const { return s_.value(QStringLiteral("willSearchOn")).toBool(); }
     QVariantMap lobby() const { return s_.value(QStringLiteral("lobby")).toObject().toVariantMap(); }
     bool canRate() const { return s_.value(QStringLiteral("canRate")).toBool(); }
     int rateSeconds() const { return s_.value(QStringLiteral("rateSeconds")).toInt(); }
@@ -64,6 +74,10 @@ public:
     Q_INVOKABLE void stopWatching() { call(QStringLiteral("stopWatching")); }
     Q_INVOKABLE void leaveLobby() { call(QStringLiteral("leaveLobby")); }
     Q_INVOKABLE void rate(int score) { call(QStringLiteral("rate"), score); }
+    Q_INVOKABLE void rematch() { call(QStringLiteral("rematch")); }
+    // a series left: the search it came from goes on (LEAVE), or not (BACK)
+    Q_INVOKABLE void leaveSeries(bool searchOn = true) { call(QStringLiteral("leaveSeries"), searchOn); }
+    Q_INVOKABLE void clearResult() { call(QStringLiteral("clearResult")); }
 
 signals:
     void changed();

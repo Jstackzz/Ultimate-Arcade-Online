@@ -27,6 +27,70 @@ Item {
         function onNotice(text) { if (root.visible && (root.searching || root.matchUp)) toast.show(text) }
     }
 
+    // the set that just ended (AfterMatch.qml shows it between two matches, and for a moment before the search that
+    // goes on takes the window over with Training): its outcome and the Elo it moved, up for a while
+    SeriesText { id: words; series: online.series; account: online.account }
+    property bool setShown: false
+    readonly property bool setOver: words.over
+    onSetOverChanged: {
+        setShown = setOver
+        if (setOver) setTimer.restart()
+    }
+    Timer { id: setTimer; interval: 25000; onTriggered: root.setShown = false }
+    Component.onCompleted: onSetOverChanged()   // Training came up after the set: it is over already
+    Rectangle {
+        // (only a ranked set has an Elo; the hub keeps the last set until the player searches by hand)
+        visible: root.setShown && root.searching && !root.matchUp && words.eloText !== ""
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        anchors.topMargin: Theme.px(14)
+        width: setRow.implicitWidth + Theme.px(40)
+        height: Theme.px(64)
+        radius: Theme.px(8)
+        color: "#e0100c0b"
+        border.color: Theme.gold
+        Row {
+            id: setRow
+            anchors.centerIn: parent
+            spacing: Theme.px(18)
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                Text {
+                    text: words.outcomeText
+                    color: Theme.goldLight
+                    font.family: Theme.font
+                    font.pixelSize: Theme.px(20)
+                    font.weight: Font.Black
+                    font.letterSpacing: Theme.px(2)
+                }
+                Text {
+                    text: words.eloText
+                    color: Theme.text
+                    font.family: Theme.font
+                    font.pixelSize: Theme.px(17)
+                    font.weight: Font.Bold
+                    font.letterSpacing: Theme.px(1)
+                }
+            }
+            Row {
+                visible: words.rankChanged
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.px(10)
+                RankBadge { anchors.verticalCenter: parent.verticalCenter; title: words.myElo ? words.myElo.title_before : ""; h: Theme.px(40) }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: words.rankUp ? "RANK UP ▶" : "RANK DOWN ▶"
+                    color: words.rankUp ? Theme.good : Theme.bad
+                    font.family: Theme.font
+                    font.pixelSize: Theme.px(20)
+                    font.weight: Font.Black
+                    font.letterSpacing: Theme.px(2)
+                }
+                RankBadge { anchors.verticalCenter: parent.verticalCenter; title: words.myElo ? words.myElo.title_after : ""; h: Theme.px(40) }
+            }
+        }
+    }
+
     // searching: since when, and how to stop it
     Rectangle {
         visible: root.searching
