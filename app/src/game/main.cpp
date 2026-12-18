@@ -14,6 +14,7 @@
 //   UltimateArcadeGame.exe --net-test ... | --training-test ... | --runahead-test ...   as UltimateArcade.exe's
 //                                      (main.cpp there)
 // Started by itself (a double-click), it starts the launcher instead.
+#include "../CrashNote.h"
 #include "../GameSession.h"
 #include "../GameView.h"
 #include "../InputHub.h"
@@ -45,6 +46,7 @@
 
 int main(int argc, char* argv[])
 {
+    crashnote::install("game");  // first: a crash from here on leaves a note for the launcher (CrashNote.h)
     // the least input delay: the window's swap chain holds one frame, not Qt's default two, so a frame drawn goes to
     // the next refresh (D3D11's frame latency; the game draws one small picture a frame, so nothing is lost by it)
     if (!qEnvironmentVariableIsSet("QT_D3D_MAX_FRAME_LATENCY"))
@@ -100,6 +102,7 @@ int main(int argc, char* argv[])
 
     Settings::readCopy();  // the launcher owns settings.ini: this process reads a copy, and sends its changes there
     Settings settings;
+    crashnote::setDataDir(settings.dataDir());
     if (!value("--roms").isEmpty())
         settings.overrideRomDir(value("--roms"));
     const QStringList windowed = value("--windowed").split('x');
@@ -199,6 +202,7 @@ int main(int argc, char* argv[])
     }
     if (!link.connectTo(host))
         return 2;
+    crashnote::armMainCrash();  // tests: MKA_TEST_CRASH=game-main
     const int rc = app.exec();
     session.stop();
     return rc;

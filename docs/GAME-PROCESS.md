@@ -23,6 +23,8 @@ leaves the launcher up; and each program keeps the controllers only while it is 
   instead, so a shortcut to the wrong exe still works.
 - If it ends unexpectedly, the launcher drops its matches as a crashed game (MatchController's usual path, the server is
   told) and shows "The game closed unexpectedly ... The launcher is still here: choose it again".
+  A crash leaves `crash.txt` and `crash.dmp` in the data folder (`CrashNote.h`, in both programs): the launcher sends
+  the note to the server half a second later if signed in, and the match's own crash report stays quiet.
 - The updater tells it to quit before an update installs (both exes are replaced).
 - The launcher keeps the PC and its screen awake for both programs while the game's window is open or the online
   client is busy (`KeepAwake.h`): the request belongs to the thread that makes it, so only the launcher's main thread

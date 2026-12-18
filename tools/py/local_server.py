@@ -8,8 +8,12 @@ accept_timeout: the seconds a found match waits for its answers (20; shorter mak
 apart: the seconds two players who declined are kept from each other (90);
 relay_delay: every packet the relay passes on is held that long (a server far away: with a player who hides their IP
 address, a ping over direct_above (100 ms) makes the server try the two directly: Settings, Hide my IP address).
+
+The server's log goes to server.log in the work folder: crash notes (crash_report, answered by crash_ack) as CRASH
+lines.
 """
 import asyncio
+import logging
 import os
 import sys
 
@@ -23,6 +27,8 @@ from server.matchmaking import MatchmakingConfig  # noqa: E402
 
 async def main():
     os.makedirs(work, exist_ok=True)
+    logging.basicConfig(filename=os.path.join(work, "server.log"), level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     fp = generate(os.path.join(work, "c.pem"), os.path.join(work, "k.pem"))
     extra = {}
     if "accept_timeout" in opts:

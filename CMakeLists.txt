@@ -15,5 +15,13 @@ if(NOT CMAKE_PREFIX_PATH)
     endforeach()
 endif()
 
+# Release keeps its debug information (the same code: /Z7 in the objects, a PDB per program from the linker, which
+# still drops and folds what it would without /DEBUG): a crash note's module and offset (CrashNote.h) and crash.dmp
+# are read with them. tools/package.ps1 keeps each release's in build\release-<version>
+if(MSVC)
+    add_compile_options($<$<CONFIG:Release>:/Z7>)
+    add_link_options($<$<CONFIG:Release>:/DEBUG> $<$<CONFIG:Release>:/OPT:REF> $<$<CONFIG:Release>:/OPT:ICF>)
+endif()
+
 add_subdirectory(core)
 add_subdirectory(app)

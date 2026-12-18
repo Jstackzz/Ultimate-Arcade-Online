@@ -24,6 +24,7 @@ hub tiles, tabbed settings, an on-screen keyboard, a pause menu, all steered wit
 | Local play | Arcade (1P) and Versus (2P); START puts in the credits and joins |
 | Run-ahead | Arcade, Versus and Training show the game 2 frames on (Settings, DISPLAY: Off, 1, 2 or 3), so a step, a crouch and the select screens answer on the next frame and an attack a frame later (the games' own lag is 2 and 3 frames); online play never runs ahead |
 | Keep awake | while a game's window is open or the online client is busy (a search, a match, a match watched), the PC does not sleep and the screen does not go dark |
+| Crash notes | a crash of either program writes `crash.txt` and `crash.dmp` in the data folder; the launcher sends the note (not the dump) to the server once signed in, and still says the game closed |
 | First start | on a PC that never signed in, the first PRESS START asks for an account (make one, or sign in), as the MK3D launcher does; B is "later" |
 | Online without a server | Direct Connect (host or join by address) |
 | Ranked, Kasual, Lobbies, Online Practice, Leaderboard | done, on the MK3D server (the same accounts): checked end to end on a local copy of the server, two copies of the app playing by themselves (UMK3 and MK1 Kasual, an MK2 ranked set of 3, an MK3 lobby, a UMK3 practice room). The server change that adds the arcade games (`mk3d-rollback/server`) is live on the Oracle server since 2026-11-24 |
@@ -111,6 +112,11 @@ frame later; 3 answers an attack at once too, but the quicker ones lose their fi
 
 While a game's window is open, or a search, a match or a match watched is on, the PC does not go to sleep and the
 screen stays on; the menus alone (their previews included) let it sleep as usual.
+
+**If something crashes**, the program that crashed writes `crash.txt` (what crashed, where, in which game and mode) and
+`crash.dmp` (for the developers, with the release's PDBs) in the data folder. The launcher sends the note to the server
+once signed in (a crash of the game's program at once, one of its own at the next start) and renames it
+`crash-sent.txt`; the dump stays on the PC.
 
 **Updates**: at each start the app asks GitHub for a newer release and, if there is one, offers it in the menus (A to
 update now, B for later). Updating downloads the zip, checks it, replaces the app's files and starts the new version;

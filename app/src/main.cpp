@@ -54,10 +54,13 @@
 //                                      plays the match with a script ("attack" walks in and punches, "idle" stands);
 //                                      two of these, each with its own MKA_DATA_DIR, play a whole online match (or a
 //                                      lobby's: one hosts, the other joins). tools/py/local_server.py runs a server
+//                                      MKA_TEST_CRASH=game crashes the game at its 300th frame shown: its crash
+//                                      note goes to the server ("crash note" in online.log)
 //   UltimateArcade.exe --input-test [steps]
 //                                      InputHub under a script, with virtual controllers and no window: what every
 //                                      button, trigger and key gives the games and the menus is printed, and the
 //                                      remapping is exercised (InputTest.cpp lists the steps)
+#include "CrashNote.h"
 #include "GameHost.h"
 #include "GameSession.h"
 #include "GameView.h"
@@ -72,6 +75,7 @@
 #include "Updater.h"
 #include "online/AppPaths.h"
 #include "online/OnlineHub.h"
+#include "online/ReportSender.h"
 #include "online/Upnp.h"
 
 #include <QCryptographicHash>
@@ -114,6 +118,7 @@ static int OnlineTest(QGuiApplication& app, const QStringList& args)
         if (a.contains('='))
             kv[a.section('=', 0, 0)] = a.section('=', 1);
     Settings settings;
+    crashnote::setDataDir(settings.dataDir());
     if (kv.contains("roms"))
         settings.overrideRomDir(kv.value("roms"));
     if (kv.contains("server"))
@@ -146,6 +151,12 @@ static int OnlineTest(QGuiApplication& app, const QStringList& args)
         });
         QObject::connect(&host, &GameHost::windowChanged, &keepAwake, &KeepAwake::update);
         QObject::connect(&hub, &OnlineHub::matchChanged, &keepAwake, &KeepAwake::update);
+        // crash notes, as the app sends them (ReportSender.h)
+        ReportSender reports(hub.server(), &settings);
+        QObject::connect(&hub, &OnlineHub::signedIn, &reports, &ReportSender::sendCrashNote);
+        QObject::connect(&host, &GameHost::crashed, &reports,
+                         [&reports] { QTimer::singleShot(500, &reports, &ReportSender::sendCrashNote); });
+        QObject::connect(&reports, &ReportSender::notice, &app, [&](const QString& t) { out(QStringLiteral("report: ") + t); });
         // leave_after=N: N seconds into a match its player leaves it (the pause menu's LEAVE MATCH), as Online
         // Practice ends
         const int leaveAfter = kv.value("leave_after", "0").toInt();
@@ -198,6 +209,7 @@ static int OnlineTest(QGuiApplication& app, const QStringList& args)
 
 int main(int argc, char* argv[])
 {
+    crashnote::install("launcher");  // first: a crash from here on leaves a note (CrashNote.h)
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("Ultimate Arcade Online"));
     app.setOrganizationName(QString());
@@ -239,6 +251,7 @@ int main(int argc, char* argv[])
         TestPad::disableRealPads();
 
     Settings settings;
+    crashnote::setDataDir(settings.dataDir());
 
     // One copy at a time per data folder (so tests with their own MKA_DATA_DIR run side by side). A second copy brings
     // the first one forward and leaves; it does not start a game or sign in, so it never takes the first one's account
@@ -296,6 +309,12 @@ int main(int argc, char* argv[])
     });
     QObject::connect(&gameHost, &GameHost::windowChanged, &keepAwake, &KeepAwake::update);
     QObject::connect(&online, &OnlineHub::matchChanged, &keepAwake, &KeepAwake::update);
+    // crash notes to the server once signed in (ReportSender.h); their toasts are the hub's
+    ReportSender reports(online.server(), &settings);
+    QObject::connect(&online, &OnlineHub::signedIn, &reports, &ReportSender::sendCrashNote);
+    QObject::connect(&gameHost, &GameHost::crashed, &reports,
+                     [&reports] { QTimer::singleShot(500, &reports, &ReportSender::sendCrashNote); });
+    QObject::connect(&reports, &ReportSender::notice, &online, &OnlineHub::notice);
     Updater updater;   // asks GitHub for a newer release once, quietly; the menus offer it (UpdatePrompt.qml)
     // a change of controls (Settings, CONTROLS) goes to the game's process as the other settings do
     QObject::connect(&input, &InputHub::bindingsChanged, &gameHost, [&gameHost] {
@@ -387,6 +406,7 @@ int main(int argc, char* argv[])
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     engine.loadFromModule("MKArcade", "Main");
+    crashnote::armMainCrash();  // tests: MKA_TEST_CRASH=launcher-main
 
     // tests: what the game's process prints comes out with the launcher's lines (its output is the launcher's)
     if (probe && !engine.rootObjects().isEmpty()) {

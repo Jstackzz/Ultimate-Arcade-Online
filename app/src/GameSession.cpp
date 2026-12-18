@@ -1,5 +1,7 @@
 #include "GameSession.h"
 
+#include "CrashNote.h"
+
 #include "EmuCore.h"
 #include "InputHub.h"
 #include "LatencyProbe.h"
@@ -950,6 +952,10 @@ void GameSession::launch(const QString& set, const QString& mode, std::shared_pt
     set_ = set;
     mode_ = mode;
     error_.clear();
+    // for a crash's note: the game and what is played (a server's match by its kind)
+    crashnote::setDuring(set, net && net->link ? (net->watch ? QStringLiteral("watch") : net->mode)
+                              : mode == QLatin1String("net") ? QStringLiteral("direct connect")
+                                                             : mode);
     netStatus_ = net ? (net->testFrames > 0 ? QStringLiteral("Connecting") : QStringLiteral("Loading the match"))
                      : QString();
     netPing_ = netRollback_ = 0;
@@ -976,6 +982,7 @@ void GameSession::stop()
     link_ = 0;
     watchFeed_.reset();
     if (running_ || !set_.isEmpty()) {
+        crashnote::setDuring(set_, QStringLiteral("menus"));
         running_ = false;
         set_.clear();
         mode_.clear();
@@ -1033,6 +1040,7 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
     const bool hasRun = HasRun(set);
     timeBeginPeriod(1);
     SeedPlayRandom();
+    crashnote::setGameThread();
 
     // a server's match: what happens goes to its session's game.log, and its status lines to its GameProcess
     // tests (setHashLog): the state's hash every 300 frames, a line per checkpoint, played or watched
@@ -1346,7 +1354,9 @@ void GameSession::run(QString set, QString mode, std::shared_ptr<NetConfig> net,
     }
 
     quint64 shownSerial = 0;  // the last frame handed over (FrameBox's serial)
+    quint64 shownCount = 0;
     auto present = [&]() {
+        crashnote::maybeCrashGame(++shownCount);  // tests: MKA_TEST_CRASH (CrashNote.h)
         shownSerial = frames_.put(core.video(), core.width(), core.height(), core.pitch());
         if (!test)
             emit frameReady();

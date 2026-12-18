@@ -147,6 +147,13 @@ play on the MK3D server.
   a match found, played or reported, a match watched), the launcher's main thread asks Windows to keep the system and
   the display on (`KeepAwake.h`, `SetThreadExecutionState`), for both programs; the game's program never asks. Each
   switch is logged. Not checked with `powercfg /requests`, which needs an administrator.
+- Crash notes (after 0.2.1): both programs install an unhandled-exception filter first thing (`CrashNote.h`; Win32
+  only, on buffers prepared at start) that writes `crash.txt` (the code, module and offset, the thread, the game and
+  mode, the version) and `crash.dmp` (MiniDumpNormal) in the data folder. The launcher sends the note as
+  `crash_report` once signed in (at once for the game's program, at the next start for its own) and renames it after
+  `crash_ack`; a server match's own crash report then stays quiet, so the server hears of it once. Release builds keep
+  their PDBs, and `tools/package.ps1` copies the programs and PDBs to `build\release-<version>`. Checked on a local
+  server: a launcher crash sent at the next sign-in, a game crash in a match sent at once, one CRASH line each.
 
 ### Online
 
@@ -194,6 +201,8 @@ play on the MK3D server.
   menu buttons and saves pictures); `--latency-test` (a press to the screen, stage by stage); `--runahead-test` (local
   play by script at each run-ahead: its cost per tick, and the sound, states and pictures against run-ahead off);
   `tools/py/server_activity.py` (who is on the live server, before a deploy).
+- Each release's programs and PDBs are kept in `build\release-<version>` (`tools/package.ps1`): what a crash note's
+  offset and `crash.dmp` are read with.
 
 ### Taken out
 

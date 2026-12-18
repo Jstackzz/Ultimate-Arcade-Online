@@ -112,6 +112,8 @@ WHERE THINGS ARE
 
 Your settings, your sign-in and the games' saved settings: %APPDATA%\Ultimate Arcade Online
 To start over, close the app and delete that folder.
+If the app or a game crashes, it leaves crash.txt (what happened) and crash.dmp there. The note goes to the server the
+next time you are signed in (then it is renamed crash-sent.txt); crash.dmp stays on your PC.
 
 
 LICENSES
