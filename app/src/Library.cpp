@@ -3,6 +3,7 @@
 #include "EmuCore.h"
 #include "Settings.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -87,10 +88,12 @@ QString Library::romDir() const { return QDir::toNativeSeparators(settings_->rom
 
 void Library::refresh()
 {
-    // a private copy of the core reads the ROM tables, so a game running in the main copy is not touched
+    // a private copy of the core reads the ROM tables, so a game running in the main copy is not touched; one for
+    // each program (the launcher and the game's process both read them, at once when a setting changes)
     const QString cache = settings_->dataDir() + "/cache";
     QDir().mkpath(cache);
-    const QString tables = cache + "/mka_tables.dll";
+    const QString tables = cache + QStringLiteral("/mka_tables-%1.dll")
+                                       .arg(QFileInfo(QCoreApplication::applicationFilePath()).completeBaseName());
     QFile::remove(tables);
     QFile::copy(settings_->coreDll(), tables);
     EmuCore core;
