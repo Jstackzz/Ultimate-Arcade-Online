@@ -5,6 +5,7 @@
 #include "Controls.h"
 
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QTimer>
 #include <QVariantList>
@@ -47,6 +48,11 @@ public:
     Q_INVOKABLE void rumble(int player, int ms);
     // while a "back" nav is handled: true when it is the keyboard repeating a key that is still held (not a new press)
     Q_INVOKABLE bool backRepeat() const { return backRepeat_; }
+    // is any button or key still down now (the sticks, the d-pad and the arrow keys left out: a worn stick that never rests
+    // must not hold a screen up for good)? A card that asks a question (OPPONENT FOUND, an invite) takes no answer while
+    // something that was pressed before it came up is still held. Unlike gameMode's keys, the keys counted here are
+    // not forgotten when the game's input mode changes
+    Q_INVOKABLE bool anyHeld();
 
     // Settings, CONTROLS: the next press on player's controller (player 2's with one controller: that one) or, for
     // player 1, a key goes to action (controls::Action), in place of what it had; an action that had that button or
@@ -142,6 +148,7 @@ private:
     qint64 backAt_ = 0;  // when "back" last came (a release that never came does not make every press a repeat)
     std::atomic<uint16_t> keyboard_{0};  // player 1's keys
     QList<int> keysDown_;    // the keys held down in a game, for keyboard_
+    QSet<int> heldKeys_;     // every key held, in menus and in games alike (anyHeld)
     std::array<std::atomic<uint16_t>, 2> pads_{};
     uint16_t latched_[2] = {0, 0};  // buttons held as the game took the controllers: not the game's until let go
     controls::Player controls_[2];

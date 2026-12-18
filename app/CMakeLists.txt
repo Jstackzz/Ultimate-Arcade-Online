@@ -100,7 +100,8 @@ qt_add_qml_module(MKArcade
         qml/DirectScreen.qml
         qml/SettingsScreen.qml
         qml/AccountChip.qml
-        qml/MatchFound.qml
+        qml/OpponentFound.qml
+        qml/QuietStart.qml
         qml/UpdatePrompt.qml
         qml/SignInScreen.qml
         qml/MatchScreen.qml
@@ -151,9 +152,20 @@ qt_add_qml_module(MKArcadeGame
         qml/GoldText.qml
         qml/ModeButton.qml
         qml/Toast.qml
-        qml/MatchFound.qml
+        qml/OpponentFound.qml
+        qml/QuietStart.qml
         qml/RatePanel.qml
         qml/SearchOverlay.qml)
+
+# the accept screen shows the opponent's rank badge here too (the same files as the launcher's)
+qt_target_qml_sources(MKArcadeGame
+    QML_FILES
+        qml/RankBadge.qml
+    RESOURCES
+        ranks/beginner.png ranks/learner.png ranks/fighter.png ranks/expert.png ranks/warrior.png
+        ranks/gladiator.png ranks/master.png ranks/commander.png ranks/grandmaster.png ranks/warlord.png
+        ranks/chosen-one.png ranks/demi-god.png ranks/god.png ranks/elder-god.png ranks/titan.png
+        ranks/eldest-god.png ranks/mk-king.png ranks/mk-emperor.png ranks/mk-god.png)
 target_link_libraries(MKArcadeGame PRIVATE ArcadeCommon Qt6::QuickControls2)
 set_target_properties(MKArcadeGame PROPERTIES OUTPUT_NAME UltimateArcadeGame)
 add_dependencies(MKArcade MKArcadeGame)  # the launcher is never built without its game

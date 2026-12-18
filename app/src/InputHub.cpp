@@ -227,6 +227,10 @@ void InputHub::setInFrontOnly(bool on)
 // thread: two programs can each have an active window, only one is in front)
 static bool InFront()
 {
+    // tests on a hidden desktop (no foreground window there): MKA_TEST_FRONT=1 says this program is the one in front
+    static const bool forced = qEnvironmentVariableIsSet("MKA_TEST_FRONT");
+    if (forced)
+        return true;
     const HWND fg = GetForegroundWindow();
     DWORD pid = 0;
     if (fg)
@@ -236,9 +240,35 @@ static bool InFront()
 
 bool InputHub::padsHere() const { return controllersOn_.load() && (!inFrontOnly_.load() || InFront()); }
 
+bool InputHub::anyHeld()
+{
+    constexpr uint16_t kStick = pad::Up | pad::Down | pad::Left | pad::Right;
+    if (padsHere()) {
+        std::lock_guard<std::mutex> lock(padLock_);
+        for (size_t i = 0; i < open_.size() && i < 2; i++)
+            if (PadBits(open_[i].pad, controls_[i], open_[i].triggerHeld) & ~kStick)
+                return true;
+    }
+    for (int key : std::as_const(heldKeys_)) {
+        if (controls::KeyDirection(key))
+            continue;
+        switch (key) {
+        case Qt::Key_Return: case Qt::Key_Enter: case Qt::Key_Space: case Qt::Key_Escape: case Qt::Key_Backspace:
+        case Qt::Key_Tab: case Qt::Key_PageUp: case Qt::Key_PageDown:
+            return true;
+        default:
+            if (keyBits(key) || key == Qt::Key_J || key == Qt::Key_K || key == Qt::Key_U || key == Qt::Key_Q ||
+                key == Qt::Key_E)
+                return true;
+        }
+    }
+    return false;
+}
+
 void InputHub::clearKeys()
 {
     keysDown_.clear();
+    heldKeys_.clear();
     keyboard_ = 0;
     updatePads();
 }
@@ -279,6 +309,10 @@ uint16_t InputHub::keyBits(int key) const
 
 bool InputHub::keyEvent(int key, bool pressed, bool autoRepeat)
 {
+    if (pressed)
+        heldKeys_.insert(key);
+    else
+        heldKeys_.remove(key);
     if (listen_.active) {  // the next key is for the action being remapped
         if (pressed && !autoRepeat)
             heardKey(key);

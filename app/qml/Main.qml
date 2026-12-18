@@ -177,15 +177,28 @@ Window {
     Connections {
         target: input
         function onNav(a) {
+            if (found.visible) { osk.close(); win.quitting = false; found.nav(a); return }  // a match found beats all
             if (osk.visible) { osk.nav(a); return }
             if (win.quitting) { win.quitNav(a); return }
-            if (found.visible) { found.nav(a); return }
             if (inviteCard.visible) { inviteCard.nav(a); return }
             if (updatePrompt.visible) { updatePrompt.nav(a); return }
             if (stack.currentItem && stack.currentItem.nav) stack.currentItem.nav(a)
         }
-        function onNavReleased(a) { found.released(a) }
     }
+    // a match found: the card is in the game's window while one is open (a local game's Training), else here; whichever
+    // it is, that window comes to the front, once for each match (not on a timer)
+    Connections {
+        target: online
+        function onMatchFound() {
+            if (win.gameOpen) {
+                if (!gameHost.active) gameHost.bringForward()
+            } else if (!win.active) {
+                win.alert(0)
+                win.comeForward()
+            }
+        }
+    }
+    onActiveChanged: if (!active) input.clearKeys()  // keys held as the focus went: their releases will not come here
 
     // the app ends: Qt asks every window to close first, and the game's window (which keeps its X for itself) lets
     // that one through
@@ -303,7 +316,18 @@ Window {
         }
 
         UpdatePrompt { id: updatePrompt; app: win }  // a newer release on GitHub (Updater.h): A updates, B later
-        MatchFound { id: found }
+        // MATCH FOUND (ACCEPT / DECLINE): here while no game window is open; with one, its own card has it
+        OpponentFound {
+            id: found
+            stage: win.gameOpen ? "" : online.matchStage
+            found: online.found
+            gameTitle: (library.game(online.searchGame) || {}).title || ""
+            secondsLeft: online.acceptSeconds
+            secondsTotal: online.found.accept_timeout || 20
+            held: () => input.anyHeld()
+            onAccepted: online.accept()
+            onDeclined: online.declineAndSearchOn()   // the search goes on: only CANCEL SEARCH ends it
+        }
         InviteCard { id: inviteCard; app: win }  // a lobby invite (PLAYERS ONLINE's): A joins, B declines
         TournamentLink { app: win; screens: stack }                     // brings a tournament's room up (TournamentLink.qml)
         Presence { screens: stack; gameWindow: gameWin }                // tells the server which game the player is in (PLAYERS ONLINE)

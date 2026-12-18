@@ -38,6 +38,10 @@ class OnlineHub : public QObject {
     Q_PROPERTY(int acceptSeconds READ acceptSeconds NOTIFY tick)
     // the queue match now on was accepted by the launcher itself (Settings, Accept matches automatically)
     Q_PROPERTY(bool autoAccepted READ autoAccepted NOTIFY matchChanged)
+    // the accept screen's stage (OpponentFound.qml): "" nothing to show (also for a series' next match, a lobby's and
+    // a tournament's, which are not asked about), found (ACCEPT / DECLINE), accepted (waiting for the other),
+    // connecting (both accepted), starting
+    Q_PROPERTY(QString matchStage READ matchStage NOTIFY matchChanged)
     Q_PROPERTY(QVariantMap series READ series NOTIFY matchChanged)
     Q_PROPERTY(int seriesSeconds READ seriesSeconds NOTIFY tick)
     Q_PROPERTY(QVariantMap result READ result NOTIFY matchChanged)
@@ -96,6 +100,7 @@ public:
     QVariantMap found() const;
     int acceptSeconds() const;
     bool autoAccepted() const;
+    QString matchStage() const;
     QVariantMap series() const;
     int seriesSeconds() const;
     QVariantMap result() const { return result_; }

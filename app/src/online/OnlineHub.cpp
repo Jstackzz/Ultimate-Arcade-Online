@@ -270,6 +270,20 @@ int OnlineHub::searchSeconds() const
 
 bool OnlineHub::autoAccepted() const { return match_->autoAccepted(); }
 
+QString OnlineHub::matchStage() const
+{
+    // a series' next match, a lobby's and a tournament's are not asked about
+    if (!match_->currentFound().value(QStringLiteral("accept_required")).toBool())
+        return QString();
+    switch (match_->phase()) {
+    case MatchController::Phase::Found: return QStringLiteral("found");
+    case MatchController::Phase::Connecting:
+        return match_->peerSeen() ? QStringLiteral("connecting") : QStringLiteral("accepted");
+    case MatchController::Phase::Starting: return QStringLiteral("starting");
+    default: return QString();
+    }
+}
+
 QVariantMap OnlineHub::found() const { return match_->currentFound().toVariantMap(); }
 
 int OnlineHub::acceptSeconds() const

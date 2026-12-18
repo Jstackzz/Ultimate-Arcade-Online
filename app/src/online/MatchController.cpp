@@ -1004,6 +1004,7 @@ void MatchController::onServerMessage(const QJsonObject& msg) {
         searchOnTimer_.stop();
         found_ = msg;
         autoAccepted_ = false;
+        peerSeen_ = false;
         go_ = {};
         closeTunnel();
         if (msg.contains(QStringLiteral("connection"))) log(tr("Opponent's connection: %1").arg(connectionText(msg)));
@@ -1048,6 +1049,7 @@ void MatchController::onServerMessage(const QJsonObject& msg) {
         }, 30);
     } else if (type == QLatin1String("match_peer")) {
         if (match != str(found_, "match")) return;
+        peerSeen_ = true;
         const QJsonObject opp = msg.value(QStringLiteral("opponent")).toObject();
         // ranked: who it is, their rating and its rank, once both accepted
         if (found_.value(QStringLiteral("opponent")).toObject().isEmpty() && !str(opp, "title").isEmpty())

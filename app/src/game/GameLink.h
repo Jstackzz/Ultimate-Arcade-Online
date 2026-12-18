@@ -33,6 +33,7 @@ class OnlineMirror : public QObject {
     Q_PROPERTY(QVariantMap found READ found NOTIFY changed)
     Q_PROPERTY(int acceptSeconds READ acceptSeconds NOTIFY changed)
     Q_PROPERTY(bool autoAccepted READ autoAccepted NOTIFY changed)
+    Q_PROPERTY(QString matchStage READ matchStage NOTIFY changed)
     Q_PROPERTY(QVariantMap lobby READ lobby NOTIFY changed)
     Q_PROPERTY(bool canRate READ canRate NOTIFY changed)
     Q_PROPERTY(int rateSeconds READ rateSeconds NOTIFY changed)
@@ -50,6 +51,7 @@ public:
     QVariantMap found() const { return s_.value(QStringLiteral("found")).toObject().toVariantMap(); }
     int acceptSeconds() const { return s_.value(QStringLiteral("acceptSeconds")).toInt(); }
     bool autoAccepted() const { return s_.value(QStringLiteral("autoAccepted")).toBool(); }
+    QString matchStage() const { return s_.value(QStringLiteral("matchStage")).toString(); }
     QVariantMap lobby() const { return s_.value(QStringLiteral("lobby")).toObject().toVariantMap(); }
     bool canRate() const { return s_.value(QStringLiteral("canRate")).toBool(); }
     int rateSeconds() const { return s_.value(QStringLiteral("rateSeconds")).toInt(); }

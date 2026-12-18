@@ -74,7 +74,7 @@ Item {
     Component.onDestruction: input.gameMode = false
     // the player went to another window: a local game pauses (the CPU must not play on); online cannot pause
     function focusLost() {
-        if (net || endReason !== "" || menuOpen) return
+        if (net || endReason !== "" || menuOpen || matchUp) return
         menuOpen = true
         menuIndex = 0
     }
@@ -89,7 +89,7 @@ Item {
     }
 
     function pauseRequested() {
-        if (endReason !== "") return
+        if (endReason !== "" || matchUp) return  // (a match found: its card has the buttons)
         // Training: a recording under way ends here, and the menu stays closed
         if (isTraining && !menuOpen && training.status !== "") { training.record(); return }
         menuOpen = !menuOpen

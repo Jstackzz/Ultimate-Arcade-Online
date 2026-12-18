@@ -83,6 +83,8 @@ public:
     bool searchingOn() const { return searchOn_; }
     // the queue match now on was accepted by the launcher itself (Settings, Accept matches automatically)
     bool autoAccepted() const { return autoAccepted_; }
+    // match_peer came for the match found: both players accepted (OPPONENT FOUND's "accepted" turns "connecting")
+    bool peerSeen() const { return peerSeen_; }
     // After a queue match the two players stay together in a series (docs/PROTOCOL.md, series): a casual rematch
     // whenever both choose one, a ranked set until one has won its matches. Its last state ({} when none).
     QJsonObject series() const { return series_; }
@@ -214,6 +216,7 @@ private:
     QList<quintptr> soloHidden_, gameHidden_;  // the windows freezing hid, shown again by thawing
     bool showWhenReady_ = false;  // standby: the match's game started on accepting; to the front once it is up
     bool autoAccepted_ = false;  // see autoAccepted()
+    bool peerSeen_ = false;      // see peerSeen()
     bool closeWhenIdle_ = false;  // a lobby was left: game_ goes once idle (closeGameWhenIdle)
     bool leaveQuit_ = false;  // game_ quit as its player left the lobby during its match (reported as such)
     QPointer<GameProcess> lobbyGame_;  // the game a lobby's Ready wants (prepareGame): a cancelled search leaves it be

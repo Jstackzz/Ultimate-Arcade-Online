@@ -81,7 +81,7 @@ Item {
              get: () => appSettings.searchAgain ? 1 : 0, set: (i) => appSettings.searchAgain = i === 1},
             {label: "Accept matches automatically", kind: "choice", values: ["No", "Yes"],
              get: () => appSettings.autoAccept ? 1 : 0, set: (i) => appSettings.autoAccept = i === 1,
-             help: "No: a found match waits for you, A or a click on ACCEPT takes it (hold B, or the mouse, to decline and keep searching). " +
+             help: "No: a found match waits for you: ACCEPT or DECLINE (B held, or a right click, declines too; the search goes on). " +
                    "Yes: it is accepted at once."},
             {label: "Training while searching", kind: "choice", values: ["No", "Yes"],
              get: () => appSettings.trainWhileSearching ? 1 : 0, set: (i) => appSettings.trainWhileSearching = i === 1},

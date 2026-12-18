@@ -2,10 +2,11 @@ import QtQuick
 
 // A Ranked or Kasual search, over a local game in the game's window (Training while it searches: SearchTraining.qml).
 // While it searches: a line at the bottom with its time and how to cancel it (the pause menu's CANCEL SEARCH). Once a
-// match is found: MATCH FOUND over the game, which pauses under it (GameScreen), the card the launcher shows too
-// (MatchFound.qml: A accepts, B held declines; accepted for the player, it says so), then, accepted, whom the match is
-// against until it takes the window over. What the server says of the search meanwhile (back in the queue, nobody
-// accepted in time) shows here as in the launcher.
+// match is found: OPPONENT FOUND over the game, which pauses under it (GameScreen), the card the launcher shows too
+// (OpponentFound.qml: ACCEPT or DECLINE, B held declines; accepted for the player, it says so, then connecting), then,
+// for a match nobody asks about (a lobby's or a tournament's, found while Training is open), whom it is against until
+// it takes the window over. What the server says of the search meanwhile (back in the queue, nobody accepted in time)
+// shows here as in the launcher.
 Item {
     id: root
     anchors.fill: parent
@@ -18,12 +19,8 @@ Item {
     // the screen's buttons while a match is up are the card's (true: taken)
     function nav(a) {
         if (!matchUp) return false
-        if (found.visible) found.nav(a)
+        if (card.visible) card.nav(a)
         return true
-    }
-    Connections {
-        target: input
-        function onNavReleased(a) { found.released(a) }
     }
     Connections {
         target: online
@@ -91,13 +88,23 @@ Item {
         }
     }
 
-    // a match found: the launcher's card (accept, decline; or accepted for the player and connecting)
-    MatchFound { id: found }
+    // a match found: the accept screen (ACCEPT, DECLINE; then waiting for the other, then connecting)
+    OpponentFound {
+        id: card
+        stage: online.matchStage
+        found: online.found
+        gameTitle: (library.game(online.searchGame) || {}).title || ""
+        secondsLeft: online.acceptSeconds
+        secondsTotal: online.found.accept_timeout || 20
+        held: () => input.anyHeld()
+        onAccepted: online.accept()
+        onDeclined: online.declineAndSearchOn()   // the search goes on: only CANCEL SEARCH ends it
+    }
 
-    // accepted by the player: whom against, until the match takes the window over
+    // a match nobody asked about (a lobby's, a tournament's): whom against, until the match takes the window over
     Item {
         anchors.fill: parent
-        visible: root.matchUp && !found.visible
+        visible: root.matchUp && !card.visible
         Rectangle { anchors.fill: parent; color: "#d8000000" }
         Rectangle {
             anchors.centerIn: parent

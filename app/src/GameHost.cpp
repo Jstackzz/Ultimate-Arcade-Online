@@ -100,6 +100,7 @@ void GameHost::sendOnline()
         {QStringLiteral("found"), QJsonObject::fromVariantMap(p("found").toMap())},
         {QStringLiteral("acceptSeconds"), p("acceptSeconds").toInt()},
         {QStringLiteral("autoAccepted"), p("autoAccepted").toBool()},
+        {QStringLiteral("matchStage"), p("matchStage").toString()},
         {QStringLiteral("lobby"), QJsonObject{{QStringLiteral("id"), lobby.value(QStringLiteral("id")).toString()},
                                               {QStringLiteral("rating"), QJsonObject::fromVariantMap(
                                                                              lobby.value(QStringLiteral("rating")).toMap())}}},
