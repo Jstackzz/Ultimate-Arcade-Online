@@ -47,6 +47,7 @@ class OnlineHub : public QObject {
     Q_PROPERTY(bool lobbyReady READ lobbyReady NOTIFY lobbyChanged)
     // spectating (docs/PROTOCOL.md 1.10.1): a lobby match this player's game plays as they watch it (its start
     // included); gameBusy: the game still has a match (played, watched, or its end playing), so Ready waits for it
+    Q_PROPERTY(bool willSearchOn READ willSearchOn NOTIFY matchChanged)  // a series is over: the search goes on
     Q_PROPERTY(bool watching READ watching NOTIFY matchChanged)
     Q_PROPERTY(bool gameBusy READ gameBusy NOTIFY matchChanged)
     // King of the Hill (1.10.2), from the lobby's state: the seconds its two players have left to ready while someone
@@ -57,6 +58,10 @@ class OnlineHub : public QObject {
     // the leaderboard asked for last, and a profile
     Q_PROPERTY(QVariantMap board READ board NOTIFY boardChanged)
     Q_PROPERTY(QVariantMap profile READ profile NOTIFY profileChanged)
+    // this player's own profile (the answer to loadProfile() with no name), kept apart as `profile` is also asked for
+    // others: {name, stats: {<game>: {kombat: {ranked: {elo, title, wins, losses, next}, casual: {wins, losses},
+    // respect: {points, ratings}}}}}. Asked again after each ranked set and each Kasual match.
+    Q_PROPERTY(QVariantMap myProfile READ myProfile NOTIFY profileChanged)
     // PLAYERS ONLINE: the room of one game ({game, count, players: [{name, status, title}], elsewhere: {game: n}}) and
     // its chat (the last 50 lines, {from, text, ts}); invites: who the lobby's host can invite, and the invite this
     // player has been sent ({} none: from, title, lobby (its code), name, game, mode, koth)
@@ -99,11 +104,13 @@ public:
     bool lobbyReady() const;
     bool watching() const;
     bool gameBusy() const;
+    bool willSearchOn() const;
     int readySeconds() const;
     bool canRate() const;
     int rateSeconds() const;
     QVariantMap board() const { return board_; }
     QVariantMap profile() const { return profile_; }
+    QVariantMap myProfile() const { return myProfile_; }
     QString playersGame() const { return playersGame_; }
     QVariantMap players() const { return players_; }
     QVariantList playersChat() const { return playersChat_; }
@@ -123,8 +130,12 @@ public:
     Q_INVOKABLE void cancelSearch();
     Q_INVOKABLE void accept();
     Q_INVOKABLE void decline();
+    // DECLINE on the accept screen: the search goes on (the owner's rule: only CANCEL SEARCH ends it)
+    Q_INVOKABLE void declineAndSearchOn();
     Q_INVOKABLE void rematch();      // the series' next match
-    Q_INVOKABLE void leaveSeries();  // a ranked set left after a match counted is lost
+    // a ranked set left after a match counted is lost. searchOn: the search it came from goes on (LEAVE); false (BACK,
+    // out of the screen): nothing searches afterwards
+    Q_INVOKABLE void leaveSeries(bool searchOn = true);
     Q_INVOKABLE void clearResult();
 
     Q_INVOKABLE void refreshLobbies(const QString& game = QString());
@@ -158,7 +169,8 @@ public:
     // once the match is over, so it goes out then
     Q_INVOKABLE void standDown();
 
-    Q_INVOKABLE void loadBoard(const QString& game);
+    // by: "elo" (Ranked) or "respect" (the Respect Points King of the Hill spectators gave); the answer says which it is
+    Q_INVOKABLE void loadBoard(const QString& game, const QString& by = QStringLiteral("elo"));
     Q_INVOKABLE void loadProfile(const QString& name = QString());
 
     // presence (docs/PROTOCOL.md 1.14): the game the menus are on (game) and the one the player is in ("" none: the
@@ -258,6 +270,7 @@ private:
     QVariantMap me() const;   // this player's entry in the lobby's members
     QVariantMap board_;
     QVariantMap profile_;
+    QVariantMap myProfile_;
     // presence, PLAYERS ONLINE, invites
     QString presenceSent_;    // "game|playing" the server has
     QString presenceGame_, presencePlaying_;

@@ -33,6 +33,8 @@ class Settings : public QObject {
     Q_PROPERTY(bool autoAccept READ autoAccept WRITE setAutoAccept NOTIFY changed)
     Q_PROPERTY(bool trainWhileSearching READ trainWhileSearching WRITE setTrainWhileSearching NOTIFY changed)
     Q_PROPERTY(bool hideIp READ hideIp WRITE setHideIp NOTIFY changed)
+    Q_PROPERTY(bool hideIpAlways READ hideIpAlways WRITE setHideIpAlways NOTIFY changed)
+    Q_PROPERTY(bool upnp READ upnp WRITE setUpnp NOTIFY changed)
     Q_PROPERTY(QString dataDir READ dataDir CONSTANT)
 
 public:
@@ -119,21 +121,34 @@ public:
     bool searchAgain() const { return s_.value("online/search_again", true).toBool(); }
     void setSearchAgain(bool v) { put("online/search_again", v); }
     // a Ranked or Kasual match found is accepted at once (declining it takes B held for a second)
-    bool autoAccept() const { return s_.value("online/auto_accept", true).toBool(); }
+    bool autoAccept() const { return s_.value("online/auto_accept", false).toBool(); }  // off: A or a click accepts MATCH FOUND
     void setAutoAccept(bool v) { put("online/auto_accept", v); }
     // a Ranked or Kasual search puts the player in that game's Training while it waits (SearchTraining.qml)
     bool trainWhileSearching() const { return s_.value("online/train_while_searching", true).toBool(); }
     void setTrainWhileSearching(bool v) { put("online/train_while_searching", v); }
     bool hideIp() const { return s_.value("online/hide_ip", false).toBool(); }
     void setHideIp(bool v) { put("online/hide_ip", v); }
+    // hide_ip on, and never a direct try even when the ping through the server is high (the server's `hide_always`):
+    // Settings' three choices are No, Yes (unless the ping gets too high) and Yes, always
+    bool hideIpAlways() const { return s_.value("online/hide_ip_always", false).toBool(); }
+    void setHideIpAlways(bool v) { put("online/hide_ip_always", v); }
+    // open the game port on the router (UPnP), on unless turned off. A test never does it (upnpForcedOff, main.cpp):
+    // it would open a port on a real router
+    bool upnp() const { return s_.value("online/upnp", true).toBool(); }
+    void setUpnp(bool v) { put("online/upnp", v); }
+    bool upnpForcedOff() const { return upnpOff_; }
+    void overrideUpnpOff(bool on) { upnpOff_ = on; }
     // "remember me": the server's login token (30 days from its last use), empty when none
     QString token() const { return s_.value("online/token", "").toString(); }
     void setToken(const QString& v) { put("online/token", v); }
     // tests: two copies on one PC reach each other over loopback only
     bool loopbackOnly() const { return loopback_; }
     void overrideLoopback(bool on) { loopback_ = on; }
-    int inputDelay() const { return s_.value("online/delay", 2).toInt(); }
-    void setInputDelay(int v) { put("online/delay", qBound(0, v, 6)); }
+    // 0 to 4 frames, the most the server takes (an older 5 or 6 reads as 4). 0 unless the player saved another: a
+    // match takes the larger of both players' values and what its ping needs (MatchController autoDelayFor), so a near
+    // opponent plays with none and a far one with the frames the ping asks for (docs/ROADMAP.md, Rollback netplay)
+    int inputDelay() const { return qBound(0, s_.value("online/delay", 0).toInt(), 4); }
+    void setInputDelay(int v) { put("online/delay", qBound(0, v, 4)); }
     int netPort() const { return portOverride_ > 0 ? portOverride_ : s_.value("online/port", 7101).toInt(); }
     void setNetPort(int v) { put("online/port", qBound(1024, v, 65535)); }
     QString lastPeer() const { return s_.value("online/last_peer", "").toString(); }
@@ -174,6 +189,7 @@ private:
     bool windowedOverride_ = false;
     QSize gameSizeOverride_;
     bool loopback_ = false;
+    bool upnpOff_ = false;
     QString serverOverride_, fingerprintOverride_;
     int portOverride_ = 0;
     mutable QSettings s_;

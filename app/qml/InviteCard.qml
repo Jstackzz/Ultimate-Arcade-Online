@@ -81,15 +81,10 @@ Item {
                 weight: Font.Black
                 spacing: Theme.px(5)
             }
-            Text {
+            RankBadge {  // the inviter's rank
                 anchors.horizontalCenter: parent.horizontalCenter
-                visible: !!root.invite.title
-                text: String(root.invite.title || "").toUpperCase()
-                color: Theme.dim
-                font.family: Theme.font
-                font.pixelSize: Theme.px(20)
-                font.weight: Font.DemiBold
-                font.letterSpacing: Theme.px(2)
+                title: root.invite.title
+                h: Theme.px(52)
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter

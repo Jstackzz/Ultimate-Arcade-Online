@@ -1,8 +1,14 @@
 import QtQuick
 
-// Where online play stands, in a corner of the online screens: the server's state, who is signed in, how many are on.
+// Where online play stands, in a corner of the online screens: the server's state, who is signed in, how many are on,
+// and, with `game` set (the id of the game whose screen this is on), that game's rank badge for the signed-in player.
 Rectangle {
     id: root
+    property string game: ""
+    readonly property var ranked: {
+        const st = (online.myProfile.stats || {})[root.game] || ({})
+        return (st.kombat || ({})).ranked || ({})
+    }
     width: row.implicitWidth + Theme.px(36)
     height: Theme.px(52)
     radius: Theme.px(26)
@@ -19,6 +25,11 @@ Rectangle {
             radius: width / 2
             anchors.verticalCenter: parent.verticalCenter
             color: online.state === "signedIn" ? Theme.good : online.state === "offline" ? Theme.bad : Theme.gold
+        }
+        RankBadge {
+            anchors.verticalCenter: parent.verticalCenter
+            title: online.state === "signedIn" && root.game !== "" ? root.ranked.title : ""
+            h: Theme.px(38)
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter

@@ -73,6 +73,14 @@ public:
     void cancelSearch(const QString& why = QString());
     void accept();
     void decline(const QString& why = QString());
+    // DECLINE on the accept screen: the match is declined and the same search goes on, which is the owner's rule (the
+    // search ends only when the player cancels it). The server takes this decliner out of the queue (it puts only MK3D's
+    // back, App._requeues), so once it says so (queue_left) or after 3 s, the same queue_join goes out again. A match
+    // nobody accepted in this player's time (match_cancelled accept_timeout) does the same. cancelSearch always wins;
+    // errors (no game, no UDP) use decline() and do not search on, or a PC that cannot play would loop.
+    void declineAndSearchOn();
+    // the same search again after a decline or a timeout, waiting for the server to let go of the old one
+    bool searchingOn() const { return searchOn_; }
     // the queue match now on was accepted by the launcher itself (Settings, Accept matches automatically)
     bool autoAccepted() const { return autoAccepted_; }
     // After a queue match the two players stay together in a series (docs/PROTOCOL.md, series): a casual rematch
@@ -83,6 +91,8 @@ public:
     // back to the select screen, as a ranked set's matches do; other modes keep the fighters) or "select" (both pick
     // again: what an older launcher could ask for, and the --rematch-choice tests); a ranked set ignores it.
     void seriesReady(bool ready, const QString& choice = QStringLiteral("rematch"));
+    void leaveSeries(bool searchOn);  // the set is left; the search it came from goes on, or nothing does
+    bool willSearchOn() const { return searchAfterSeries_; }  // a series is over: the same search starts once idle
     bool prepareGame(const QString& gameId, QString* error);
     // the whole game with its own menus, no match. A search can run alongside it (standby): accepting a match freezes
     // it (winutil::freezeProcess) and starts or thaws the match's game; once the match, and the rematches or the set
@@ -157,6 +167,9 @@ private:
     void reportDesync(int frame);  // the match went out of step: the game's log of it to the server
     void finishMatch();
     void sendSeriesReady();
+    void waitToSearchOn();  // Searching, the same request to go out again (searchOnNow)
+    void searchOnNow();     // from queue_left, or the timer
+    void testFound(const QString& match);  // MKA_TEST_FOUND
     void releaseUdp();
     void sendKeepaliveHello();
     QString lanEndpoint() const;
@@ -207,6 +220,10 @@ private:
     bool practiceForSearch_ = false;   // practice the search opened (maybeStartPractice): a cancelled search closes it
     QString practiceAfterSeries_;      // the game of a series just over, to practise in once idle (empty: none)
     bool searchAfterSeries_ = false;   // a series just over: request_ again once idle
+    bool leftWithoutSearch_ = false;   // the series was left with BACK: nothing searches when it is over
+    bool searchOn_ = false;            // declined or not answered: request_ again once the server has let go of it
+    QTimer searchOnTimer_;             // single shot, 3 s: in case that queue_left never comes
+    qint64 staleLeftUntil_ = 0;        // the timer sent the new queue_join: a queue_left "removed" until then is the old one's
     GameProcess* localA_ = nullptr;
     GameProcess* localB_ = nullptr;
     Phase phase_ = Phase::Idle;

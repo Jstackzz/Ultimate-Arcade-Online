@@ -57,16 +57,11 @@ int matchDelay(const QJsonObject& go) {
     return cfg::autoDelay() ? qMax(delay, autoDelayFor(go.value(QStringLiteral("rtt_ms")).toInt(-1))) : delay;
 }
 
-// Whether a series that is over is followed by the same search (cfg::searchAgain): not when this player left it (LEAVE,
-// a search or a lobby elsewhere, their game closed during a match) or let a Kasual rematch offer run out without
-// taking it, nor when neither player came back to a ranked set
-bool searchesAgain(const QJsonObject& over, const QString& me, bool wasReady) {
-    const QString left = str(over, "left");
-    if (!left.isEmpty() && left == me) return false;
-    if (str(over, "outcome") == QLatin1String("timeout"))
-        return !over.value(QStringLiteral("ranked")).toBool() && wasReady;
-    return true;  // won, a forfeit or a Kasual series the other left, void, disconnected
-}
+// Whether a series that is over is followed by the same search (cfg::searchAgain): always, however it ended (won, a
+// forfeit, left, void, no rematch in time, disconnected). Only a cancel stops it (CANCEL, or BACK out of the match
+// screen: leaveSeries(false)), and a private match or a lobby's never searches afterwards (the caller's `room`).
+// Settings, Search again after a series turns it all off.
+bool searchesAgain(const QJsonObject&, const QString&, bool) { return true; }
 
 QString reasonText(const QString& reason) {
     static const QHash<QString, QString> texts = {
@@ -100,6 +95,8 @@ MatchController::MatchController(ServerClient* server, QObject* parent)
     connect(server_, &ServerClient::stateChanged, this, [this](ServerClient::State s) {
         if (s != ServerClient::State::Offline) return;
         if (phase_ == Phase::Searching || phase_ == Phase::Found || phase_ == Phase::Connecting) {
+            searchOn_ = false;
+            searchOnTimer_.stop();
             releaseUdp();
             found_ = {};
             setPhase(Phase::Idle, tr("Lost the server connection"));
@@ -127,6 +124,13 @@ MatchController::MatchController(ServerClient* server, QObject* parent)
     });
     keepaliveTimer_.setInterval(15000);
     connect(&keepaliveTimer_, &QTimer::timeout, this, &MatchController::sendKeepaliveHello);
+    searchOnTimer_.setSingleShot(true);
+    connect(&searchOnTimer_, &QTimer::timeout, this, [this] {
+        // the server's queue_left did not come: the same search goes out anyway, and one that is late is the old
+        // search's, not this new one's
+        staleLeftUntil_ = QDateTime::currentMSecsSinceEpoch() + 6000;
+        searchOnNow();
+    });
     finishTimeout_.setSingleShot(true);
     connect(&finishTimeout_, &QTimer::timeout, this, [this] {
         if (phase_ != Phase::Finishing) return;
@@ -566,6 +570,7 @@ void MatchController::setPhase(Phase p, const QString& text) {
     if (p == Phase::Searching) {
         practiceAfterSeries_.clear();  // the search brings its own practice
         searchAfterSeries_ = false;
+        leftWithoutSearch_ = false;
         maybeStartPractice();
     }
     if (p == Phase::Idle) startWatch();  // a lobby match waiting to be watched
@@ -618,6 +623,17 @@ void MatchController::maybeBackToSolo() {
     // in front while the match's game still runs: taking the foreground from a frozen window would wait on it for ever
     emit soloResumed();
     freezeGame();
+}
+
+// The player leaves the series. searchOn: the search it came from goes on (LEAVE on the after-match screen); without
+// it (BACK, out of the screen) nothing searches afterwards, not the search this ends with either, and a search that
+// is already waiting for the game to be free is dropped.
+void MatchController::leaveSeries(bool searchOn) {
+    if (!searchOn) {
+        searchAfterSeries_ = false;
+        leftWithoutSearch_ = !series_.isEmpty();
+    }
+    seriesReady(false);
 }
 
 void MatchController::seriesReady(bool ready, const QString& choice) {
@@ -849,6 +865,11 @@ void MatchController::sendKeepaliveHello() {
 }
 
 void MatchController::cancelSearch(const QString& why) {
+    // CANCEL SEARCH always wins: nothing is searched on after it, whatever is on its way from the server (a search
+    // waiting for a series' game to be free included)
+    searchAfterSeries_ = false;
+    searchOn_ = false;
+    searchOnTimer_.stop();
     const bool searching = phase_ == Phase::Searching;
     const QString reason = why.isEmpty() ? tr("by the player") : why;
     if (phase_ == Phase::Found || phase_ == Phase::Connecting) {
@@ -897,6 +918,59 @@ void MatchController::decline(const QString& why) {
     setPhase(Phase::Idle, why.isEmpty() ? tr("Match declined") : tr("Match declined (%1)").arg(why));
 }
 
+// DECLINE on the accept screen (and a match nobody answered in time): the search goes on until the player cancels it.
+// Straight from Found to Searching: the screens then see a search that goes on, not one that ended and begins again.
+void MatchController::declineAndSearchOn() {
+    if (phase_ != Phase::Found && phase_ != Phase::Connecting) return;
+    // a series' next match, a lobby's and a tournament's were never asked about: declining one leaves it, as before
+    if (!found_.value(QStringLiteral("accept_required")).toBool()) {
+        decline();
+        return;
+    }
+    autoAccepted_ = false;
+    server_->send({{QStringLiteral("type"), QStringLiteral("match_decline")}, {QStringLiteral("match"), str(found_, "match")}});
+    found_ = {};
+    releaseUdp();
+    log(tr("Match declined: searching on"));
+    waitToSearchOn();
+}
+
+// the old search is gone from the server once it says queue_left (at once, as it takes this app's decliner out of the
+// queue), or 3 s after: then the same request joins again. The timer is the way out if that message never comes.
+void MatchController::waitToSearchOn() {
+    searchOn_ = true;
+    searchOnTimer_.start(3000);
+    setPhase(Phase::Searching, tr("Searching on..."));
+}
+
+void MatchController::searchOnNow() {
+    if (!searchOn_) return;
+    searchOn_ = false;
+    searchOnTimer_.stop();
+    QString err;
+    if (!findMatch(request_, &err)) {
+        log(err);
+        setPhase(Phase::Idle, err);
+    }
+}
+
+// tests: MKA_TEST_FOUND=decline,accept,...: what this player does 2 s after each queue match that wants an answer is
+// found, the last action repeating. accept; decline (and search on); cancel (CANCEL SEARCH); ignore (no answer: the
+// match runs out). While it is set the match is not accepted automatically (Settings, Accept matches automatically).
+void MatchController::testFound(const QString& match) {
+    static const QStringList acts = qEnvironmentVariable("MKA_TEST_FOUND").split(QLatin1Char(','), Qt::SkipEmptyParts);
+    static int founds = 0;
+    if (acts.isEmpty()) return;
+    const QString act = acts.value(qMin(founds++, int(acts.size()) - 1)).trimmed();
+    QTimer::singleShot(2000, this, [this, act, match] {
+        if (phase_ != Phase::Found || str(found_, "match") != match) return;
+        log(QStringLiteral("test: %1 the match found").arg(act));
+        if (act == QLatin1String("accept")) accept();
+        else if (act == QLatin1String("decline")) declineAndSearchOn();
+        else if (act == QLatin1String("cancel")) cancelSearch();
+    });
+}
+
 void MatchController::releaseUdp() { udp_->close(); }
 
 void MatchController::onServerMessage(const QJsonObject& msg) {
@@ -911,12 +985,23 @@ void MatchController::onServerMessage(const QJsonObject& msg) {
         }
         if (phase_ == Phase::Searching) keepaliveTimer_.start();
     } else if (type == QLatin1String("queue_left")) {
+        if (searchOn_) {  // the declined (or unanswered) search is gone: the same one again
+            searchOnNow();
+            return;
+        }
+        if (phase_ == Phase::Searching && str(msg, "reason") == QLatin1String("removed") &&
+            QDateTime::currentMSecsSinceEpoch() < staleLeftUntil_) {
+            log(tr("Late word that the old search ended: the new one goes on"));
+            return;
+        }
         if (phase_ == Phase::Searching) {
             releaseUdp();
             setPhase(Phase::Idle, str(msg, "reason") == QLatin1String("removed") ? tr("Removed from the queue")
                                                                                  : tr("Search stopped"));
         }
     } else if (type == QLatin1String("match_found")) {
+        searchOn_ = false;
+        searchOnTimer_.stop();
         found_ = msg;
         autoAccepted_ = false;
         go_ = {};
@@ -947,11 +1032,13 @@ void MatchController::onServerMessage(const QJsonObject& msg) {
                 emit matchFound(msg);
                 // Settings, Accept matches automatically: the answer goes out now, not after the player's
                 // reaction (a match nobody answers in time falls through and keeps the two apart for a while)
-                if (cfg::autoAccept() && phase_ == Phase::Found && str(found_, "match") == match) {
+                if (cfg::autoAccept() && qEnvironmentVariableIsEmpty("MKA_TEST_FOUND") && phase_ == Phase::Found &&
+                    str(found_, "match") == match) {
                     log(tr("Accepting the match automatically"));
                     autoAccepted_ = true;  // before accept(): its phase change is told to the screens
                     accept();
                 }
+                testFound(match);
             } else {
                 setPhase(Phase::Connecting, msg.contains(QStringLiteral("series"))
                                                 ? tr("Next match: connecting to %1...").arg(opponentName())
@@ -1008,8 +1095,8 @@ void MatchController::onServerMessage(const QJsonObject& msg) {
             const int relayMs = msg.value(QStringLiteral("relay_rtt")).toInt();
             log(msg.value(QStringLiteral("relay_mine")).toBool()
                     ? tr("%1 ms through the server, too much to play well: trying %2 directly, which shows them your "
-                         "IP address. To keep it hidden however high the ping, tick \"Even when the ping through the "
-                         "server is high\" in Settings, Online.").arg(relayMs).arg(opponentName())
+                         "IP address. To keep it hidden however high the ping, set Hide my IP address to \"Yes, "
+                         "always\" in Settings, ONLINE.").arg(relayMs).arg(opponentName())
                     : tr("%1 ms through the server, too much to play well: trying %2 directly.")
                           .arg(relayMs).arg(opponentName()));
         }
@@ -1043,13 +1130,20 @@ void MatchController::onServerMessage(const QJsonObject& msg) {
         if (match != str(found_, "match")) return;
         const bool requeued = msg.value(QStringLiteral("requeued")).toBool();
         const QString reason = str(msg, "reason");
+        // this player did not answer in time: the server took them out of the queue (queue_left follows), and the
+        // search goes on as it does after a decline
+        const bool searchOn = !requeued && reason == QLatin1String("accept_timeout") &&
+                              found_.value(QStringLiteral("accept_required")).toBool();
         found_ = {};
         releaseUdp();
-        emit matchCancelled(reason, requeued);
+        emit matchCancelled(reason, requeued || searchOn);
         if (requeued) {
             setPhase(Phase::Searching, tr("Back in the queue: %1").arg(reasonText(reason)));
             keepaliveTimer_.start();
             sendKeepaliveHello();
+        } else if (searchOn) {
+            log(tr("Not answered in time: searching on"));
+            waitToSearchOn();
         } else {
             setPhase(Phase::Idle, tr("Match cancelled: %1").arg(reasonText(reason)));
         }
@@ -1080,7 +1174,11 @@ void MatchController::onServerMessage(const QJsonObject& msg) {
             wantNext_ = true;
         if (state == QLatin1String("over")) {
             wantNext_ = false;
-            searchAfterSeries_ = cfg::searchAgain() && searchesAgain(msg, server_->accountName(), wasReady);
+            // a private match (or a lobby's) names its room: it goes back to it, never to a search
+            const bool room = !str(msg, "lobby").isEmpty();
+            searchAfterSeries_ = cfg::searchAgain() && !room && !leftWithoutSearch_ &&
+                                 searchesAgain(msg, server_->accountName(), wasReady);
+            leftWithoutSearch_ = false;
             if (!searchAfterSeries_ && cfg::practiceWhileWaiting()) practiceAfterSeries_ = str(msg, "game");
         }
         emit seriesChanged(msg);

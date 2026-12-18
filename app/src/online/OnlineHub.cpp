@@ -114,6 +114,8 @@ OnlineHub::OnlineHub(QObject* parent) : QObject(parent)
         }
     });
     connect(server_, &ServerClient::loggedOut, this, [this] {
+        myProfile_.clear();
+        emit profileChanged();
         tour_->reset();
         lobby_.clear();
         emit lobbyChanged();
@@ -144,7 +146,8 @@ OnlineHub::OnlineHub(QObject* parent) : QObject(parent)
         emit matchChanged();
         if (found.value(QStringLiteral("accept_required")).toBool()) {
             emit matchFound();
-            if (test_.on && test_.accept)
+            // MKA_TEST_FOUND answers by itself (MatchController::testFound)
+            if (test_.on && test_.accept && qEnvironmentVariableIsEmpty("MKA_TEST_FOUND"))
                 QTimer::singleShot(1500, this, [this] { accept(); });
         }
     });
@@ -167,6 +170,8 @@ OnlineHub::OnlineHub(QObject* parent) : QObject(parent)
         result_ = result.toVariantMap();
         emit matchChanged();
         emit matchOver();
+        if (!result.value(QStringLiteral("ranked")).toBool())
+            loadProfile();  // a Kasual match moved this player's record (a ranked set's moves with its end, below)
         if (test_.on) {
             const QString status = Str(result, "status");
             applog::write(QStringLiteral("test: match %1, %2, winner %3")
@@ -185,6 +190,8 @@ OnlineHub::OnlineHub(QObject* parent) : QObject(parent)
         seriesAt_ = Now();
         lastSeries_ = series.toVariantMap();
         emit matchChanged();
+        if (Str(series, "state") == QLatin1String("over"))
+            loadProfile();  // the set's Elo and title (the player's card)
         if (!test_.on)
             return;
         const QString state = Str(series, "state");
@@ -192,7 +199,7 @@ OnlineHub::OnlineHub(QObject* parent) : QObject(parent)
             emit testFinished(true, QStringLiteral("series over: ") + Str(series, "outcome"));
         } else if (state == QLatin1String("between")) {
             if (test_.played >= test_.matches)
-                QTimer::singleShot(1000, this, [this] { leaveSeries(); });
+                QTimer::singleShot(1000, this, [this] { leaveSeries(false); });  // a test searches no more
             else if (!series.value(QStringLiteral("ranked")).toBool())
                 QTimer::singleShot(1000, this, [this] { rematch(); });
         }
@@ -436,6 +443,7 @@ void OnlineHub::signOut()
     S()->setToken(QString());
     server_->logout();
     profile_.clear();
+    myProfile_.clear();
     emit profileChanged();
     emit changed();
 }
@@ -600,11 +608,21 @@ void OnlineHub::onMessage(const QJsonObject& msg)
         } else if (test_.on) {
             applog::write(QStringLiteral("test: to watch %1, %2 vs %3").arg(Str(msg, "match"), Str(msg, "p1_name"), Str(msg, "p2_name")));
         }
+    } else if (type == QLatin1String("match_peer")) {
+        // Hide my IP address (Settings, ONLINE): the match went through the server, and the ping that way is too
+        // high to play well, so the server lets the two try each other directly, which shows this player's address.
+        // The player is told; "Yes, always" never gets here (the server does not try those directly)
+        if (Str(msg, "direct_why") == QLatin1String("relay_ping") && msg.value(QStringLiteral("relay_mine")).toBool() &&
+            Str(msg, "match") == Str(match_->currentFound(), "match"))
+            emit notice(tr("The ping through the server was too high: trying directly, which shows your IP address. "
+                           "Settings, ONLINE can forbid it."));
     } else if (type == QLatin1String("leaderboard")) {
         board_ = msg.toVariantMap();
         emit boardChanged();
     } else if (type == QLatin1String("profile")) {
         profile_ = msg.toVariantMap();
+        if (!account().isEmpty() && Str(msg, "name").compare(account(), Qt::CaseInsensitive) == 0)
+            myProfile_ = profile_;
         emit profileChanged();
     } else if (type == QLatin1String("players") || type == QLatin1String("players_chat")) {
         onPlayersMessage(msg);
@@ -702,8 +720,10 @@ bool OnlineHub::search(const QString& game, bool ranked)
 void OnlineHub::cancelSearch() { match_->cancelSearch(); }
 void OnlineHub::accept() { match_->accept(); }
 void OnlineHub::decline() { match_->decline(tr("by the player")); }
+void OnlineHub::declineAndSearchOn() { match_->declineAndSearchOn(); }
 void OnlineHub::rematch() { match_->seriesReady(true, QStringLiteral("rematch")); }
-void OnlineHub::leaveSeries() { match_->seriesReady(false); }
+bool OnlineHub::willSearchOn() const { return match_->willSearchOn(); }
+void OnlineHub::leaveSeries(bool searchOn) { match_->leaveSeries(searchOn); }
 
 void OnlineHub::clearResult()
 {
@@ -877,14 +897,14 @@ void OnlineHub::chat(const QString& text)
 
 // --------------------------------------------------------------------------------------- leaderboard, profile
 
-void OnlineHub::loadBoard(const QString& game)
+void OnlineHub::loadBoard(const QString& game, const QString& by)
 {
     send({{QStringLiteral("type"), QStringLiteral("leaderboard")},
           {QStringLiteral("game"), game},
           {QStringLiteral("mode"), QStringLiteral("kombat")},
           {QStringLiteral("limit"), 100},
           {QStringLiteral("offset"), 0},
-          {QStringLiteral("by"), QStringLiteral("elo")}});
+          {QStringLiteral("by"), by == QLatin1String("respect") ? by : QStringLiteral("elo")}});
 }
 
 void OnlineHub::loadProfile(const QString& name)

@@ -34,14 +34,14 @@ bool strict() { return false; }
 bool practiceWhileWaiting() { return false; }
 bool searchAgain() { return S()->searchAgain(); }
 bool autoAccept() { return S()->autoAccept(); }
-int inputDelay() { return qBound(0, S()->inputDelay(), 4); }
+int inputDelay() { return S()->inputDelay(); }  // 0 to 4 already
 bool autoDelay() { return true; }
 int gamePort() { return S()->netPort(); }
 int localTestPort(int instance) { return S()->netPort() + instance; }
 bool udpLoopback() { return S()->loopbackOnly(); }
 bool udpBlocked() { return false; }
 bool hideIp() { return S()->hideIp(); }
-bool hideIpAlways() { return false; }
+bool hideIpAlways() { return S()->hideIp() && S()->hideIpAlways(); }
 }  // namespace cfg
 
 namespace applog {

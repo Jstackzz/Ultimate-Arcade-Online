@@ -61,6 +61,7 @@ qt_add_executable(MKArcade WIN32
     src/online/ServerClient.cpp src/online/ServerClient.h
     src/online/TournamentHub.cpp src/online/TournamentHub.h
     src/online/TunnelBridge.cpp src/online/TunnelBridge.h
+    src/online/Upnp.cpp src/online/Upnp.h
     src/online/UdpRendezvous.cpp src/online/UdpRendezvous.h
     src/online/WinUtil.cpp src/online/WinUtil.h)
 
@@ -117,6 +118,16 @@ qt_add_qml_module(MKArcade
         qml/BracketMatch.qml
         qml/RatePanel.qml
         qml/SearchTraining.qml)
+
+# the rank badges (Project 3DO's, 384x160, the 19 plain ones) and their QML, compiled into the executable
+qt_target_qml_sources(MKArcade
+    QML_FILES
+        qml/RankBadge.qml
+    RESOURCES
+        ranks/beginner.png ranks/learner.png ranks/fighter.png ranks/expert.png ranks/warrior.png
+        ranks/gladiator.png ranks/master.png ranks/commander.png ranks/grandmaster.png ranks/warlord.png
+        ranks/chosen-one.png ranks/demi-god.png ranks/god.png ranks/elder-god.png ranks/titan.png
+        ranks/eldest-god.png ranks/mk-king.png ranks/mk-emperor.png ranks/mk-god.png)
 
 target_link_libraries(MKArcade PRIVATE ArcadeCommon Qt6::QuickControls2)
 set_target_properties(MKArcade PROPERTIES OUTPUT_NAME UltimateArcade)

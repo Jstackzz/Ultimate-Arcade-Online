@@ -61,12 +61,18 @@
 #include "Updater.h"
 #include "online/AppPaths.h"
 #include "online/OnlineHub.h"
+#include "online/Upnp.h"
 
+#include <QCryptographicHash>
+#include <QDir>
 #include <QFileInfo>
 #include <QFont>
 #include <QJsonObject>
 #include <QGuiApplication>
 #include <QKeyEvent>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QLockFile>
 #include <QMap>
 #include <QMouseEvent>
 #include <QWheelEvent>
@@ -77,6 +83,10 @@
 #include <QWindow>
 #include <QScreen>
 #include <QTimer>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -206,6 +216,42 @@ int main(int argc, char* argv[])
         TestPad::disableRealPads();
 
     Settings settings;
+
+    // One copy at a time per data folder (so tests with their own MKA_DATA_DIR run side by side). A second copy brings
+    // the first one forward and leaves; it does not start a game or sign in, so it never takes the first one's account
+    // from it. --shot (a picture of a screen, next to the player's own copy) and the test modes above skip this.
+    QLockFile instanceLock(settings.dataDir() + QStringLiteral("/app.lock"));
+    QLocalServer instanceServer;
+    const QString instanceName = QStringLiteral("UltimateArcadeOnline-") +
+        QString::fromLatin1(QCryptographicHash::hash(QDir::cleanPath(settings.dataDir()).toLower().toUtf8(),
+                                                     QCryptographicHash::Sha1).toHex().left(20));
+    if (!args.contains(QStringLiteral("--shot"))) {
+        QDir().mkpath(settings.dataDir());
+        instanceLock.setStaleLockTime(0);  // (a lock whose owner is gone is stale anyway)
+        // a copy that has just updated itself waits for the old one to close
+        const bool updated = args.contains(QStringLiteral("--updated")) || args.contains(QStringLiteral("--update-failed"));
+        if (!instanceLock.tryLock(updated ? 30000 : 200)) {
+            qint64 pid = 0;
+            QString host, name;
+#ifdef Q_OS_WIN
+            if (instanceLock.getLockInfo(&pid, &host, &name) && pid > 0)
+                AllowSetForegroundWindow(static_cast<DWORD>(pid));  // this one was started by the player: the first may come up
+#endif
+            QLocalSocket first;
+            first.connectToServer(instanceName);
+            if (first.waitForConnected(1500)) {
+                first.write("front\n");
+                first.waitForBytesWritten(1500);
+                first.disconnectFromServer();
+            }
+            fprintf(stdout, "Ultimate Arcade Online is open already: brought forward\n");
+            return 0;
+        }
+        QLocalServer::removeServer(instanceName);
+        if (!instanceServer.listen(instanceName))
+            applog::write(QStringLiteral("a second copy cannot be told to bring this one forward: %1").arg(instanceServer.errorString()));
+    }
+
     InputHub input;
     TestPad pad;
     if (vpad)
@@ -259,7 +305,43 @@ int main(int argc, char* argv[])
     }
     gameHost.setGameArgs(gameArgs);
 
+    // UPnP opens the game port on the router (Settings, ONLINE). Never in a test: not with --shot, nor with MKA_NO_UPNP
+    // set (what every test of the normal app sets), or a test would open a port on a real router. The one thing a test
+    // may do is use a stand-in router on this PC (dev/upnp_location, a 127.0.0.1 address), which is never looked for
+    // but given, so no real router is reached.
+    UpnpMapper upnp;
+    {
+        const QUrl standIn(settings.value(QStringLiteral("dev/upnp_location"), QString()).toString());
+        const bool standInHere = standIn.isValid() && (standIn.host() == QLatin1String("127.0.0.1") ||
+                                                      standIn.host() == QLatin1String("localhost"));
+        if (standInHere) upnp.setLocation(standIn);
+        if ((shotAt >= 0 || qEnvironmentVariableIsSet("MKA_NO_UPNP")) && !standInHere)
+            settings.overrideUpnpOff(true);
+        auto mapped = std::make_shared<int>(0);  // the game port the router was asked for
+        auto remap = [&settings, &upnp, mapped] {
+            const int port = settings.upnp() && !settings.upnpForcedOff() && !settings.loopbackOnly() ? settings.netPort() : 0;
+            if (port == *mapped) return;
+            if (*mapped) upnp.stop();
+            *mapped = port;
+            if (port) upnp.map(static_cast<quint16>(port));
+        };
+        QObject::connect(&settings, &Settings::changed, &upnp, remap);
+        remap();
+    }
+
     QQmlApplicationEngine engine;
+    // a second copy was started: this one comes forward (the game's window while a game is open, else the menus')
+    QObject::connect(&instanceServer, &QLocalServer::newConnection, &app, [&instanceServer, &engine, &gameHost] {
+        while (QLocalSocket* c = instanceServer.nextPendingConnection()) c->deleteLater();
+        applog::write(QStringLiteral("a second copy was started: this one comes forward"));
+        if (gameHost.open()) {  // the game's window is in the game's process (GameHost.h)
+            gameHost.bringForward();
+            return;
+        }
+        if (!engine.rootObjects().isEmpty())
+            QMetaObject::invokeMethod(engine.rootObjects().first(), "comeForward");
+    });
+    engine.rootContext()->setContextProperty("upnp", &upnp);
     engine.rootContext()->setContextProperty("appSettings", &settings);
     engine.rootContext()->setContextProperty("input", &input);
     engine.rootContext()->setContextProperty("emu", &session);

@@ -218,9 +218,17 @@ Item {
                                     : root.koth && !modelData.spectator && modelData.name === root.king ? Theme.gold
                                     : Theme.line
                         border.width: Theme.px(2)
-                        Column {
+                        RankBadge {
+                            id: memberBadge
                             anchors.left: parent.left
-                            anchors.leftMargin: Theme.px(22)
+                            anchors.leftMargin: Theme.px(14)
+                            anchors.verticalCenter: parent.verticalCenter
+                            title: modelData.title
+                            h: Theme.px(root.compact ? 34 : 54)
+                        }
+                        Column {
+                            anchors.left: memberBadge.right
+                            anchors.leftMargin: Theme.px(memberBadge.visible ? 16 : 22)
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: Theme.px(2)
                             Text {
@@ -233,8 +241,7 @@ Item {
                             }
                             Text {
                                 visible: !root.compact
-                                text: [(modelData.title || "").toUpperCase(),
-                                       root.koth ? "RESPECT " + (modelData.respect || 0) : "",
+                                text: [root.koth ? "RESPECT " + (modelData.respect || 0) : "",
                                        modelData.ping !== undefined && modelData.ping !== null ? "PING " + modelData.ping + " MS" : ""]
                                       .filter(s => s !== "").join("   ·   ")
                                 color: Theme.dim

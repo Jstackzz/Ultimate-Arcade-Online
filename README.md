@@ -116,10 +116,13 @@ to sign in instead; B (Later) goes on to the home screen. That is the MK3D launc
 itself the first time it is connected. With the server out of reach, START goes straight on.
 
 - **Ranked**: first to 3 match wins takes the set; Elo moves once per set; the leaderboard ranks by it.
-  Ranked and Kasual accept a found match by themselves (Settings, ONLINE, Accept matches automatically, on by
-  default): an unanswered match used to wait 20 s and then keep the two players apart for 90 s. To decline, hold B
-  for a second. While a search runs only B does anything (it cancels).
+  A found match waits for A (or a click on ACCEPT) for 20 s; Settings, ONLINE, Accept matches automatically (off by
+  default) takes it at once. An unanswered match keeps the two players apart for 90 s. To decline, hold B (or the
+  mouse on the card) for a second: the search goes on. While a search runs only B does anything (it cancels).
 - **Kasual**: anyone, with rematches as long as both want them.
+- **Input delay** (Settings, ONLINE) is 0 frames unless you pick another. A match adds frames only for its ping (none
+  under 50 ms, about one more per 33 ms of round trip) and plays the larger of the two players' values. Direct Connect
+  plays the setting as it is.
 - **Lobbies**: a room with a 5-letter code (and a password if wanted), chat; both players ready starts the match.
 - **Online Practice**: a private room for two, joined by its code; endless fights, no records. Leaving the match
   un-readies the player, so no new one starts until they are ready again.
@@ -190,7 +193,8 @@ set MKA_DATA_DIR=<folder A> & UltimateArcade.exe --online-test name=testerA pass
 set MKA_DATA_DIR=<folder B> & UltimateArcade.exe --online-test name=testerB pass=testpass123 game=umk3 ranked=0 autoplay=idle server=127.0.0.1:17777 fp=<fingerprint> port=17201
 ```
 
-Each copy signs in (making its account the first time), searches, accepts and plays: `attack` walks in and punches,
+Each copy signs in (making its account the first time), searches, accepts (a test copy does so by itself, whatever
+Settings say; `accept=0` leaves a found match unanswered) and plays: `attack` walks in and punches,
 `idle` stands, so the attacker wins 2-0; both print `TEST OK` once the server agreed. `ranked=1 matches=3` plays a
 ranked set; `lobby=host` and `lobby=join` a lobby match; `mode=sparring codefile=<file> leave_after=25` a practice
 room (its code passed through the file) that the host leaves. `tools/py/server_activity.py` shows who is on a live

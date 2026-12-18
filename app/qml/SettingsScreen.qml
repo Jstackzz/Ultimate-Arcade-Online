@@ -80,13 +80,26 @@ Item {
             {label: "Search again after a series", kind: "choice", values: ["No", "Yes"],
              get: () => appSettings.searchAgain ? 1 : 0, set: (i) => appSettings.searchAgain = i === 1},
             {label: "Accept matches automatically", kind: "choice", values: ["No", "Yes"],
-             get: () => appSettings.autoAccept ? 1 : 0, set: (i) => appSettings.autoAccept = i === 1},
+             get: () => appSettings.autoAccept ? 1 : 0, set: (i) => appSettings.autoAccept = i === 1,
+             help: "No: a found match waits for you, A or a click on ACCEPT takes it (hold B, or the mouse, to decline and keep searching). " +
+                   "Yes: it is accepted at once."},
             {label: "Training while searching", kind: "choice", values: ["No", "Yes"],
              get: () => appSettings.trainWhileSearching ? 1 : 0, set: (i) => appSettings.trainWhileSearching = i === 1},
-            {label: "Hide my IP address from opponents", kind: "choice", values: ["No", "Yes (through the server)"],
-             get: () => appSettings.hideIp ? 1 : 0, set: (i) => appSettings.hideIp = i === 1},
-            {label: "Input delay", kind: "choice", values: ["0 frames", "1 frame", "2 frames", "3 frames", "4 frames", "5 frames", "6 frames"],
-             get: () => appSettings.inputDelay, set: (i) => appSettings.inputDelay = i},
+            {label: "Hide my IP address from opponents", kind: "choice",
+             values: ["No", "Yes, unless the ping gets too high", "Yes, always"],
+             get: () => !appSettings.hideIp ? 0 : appSettings.hideIpAlways ? 2 : 1,
+             set: (i) => { appSettings.hideIp = i >= 1; appSettings.hideIpAlways = i === 2 },
+             help: "The match goes through the server, so nobody sees your address, but the ping is higher. Unless the ping gets too high: " +
+                   "over about 100 ms the server lets the two of you try each other directly, which shows your address. Always: never directly."},
+            {label: "Input delay", kind: "choice", values: ["0 frames", "1 frame", "2 frames", "3 frames", "4 frames"],
+             get: () => Math.min(4, appSettings.inputDelay), set: (i) => appSettings.inputDelay = i,
+             help: "The least delay a match uses. 0 is the arcade's own feel: a match adds frames only when its ping needs them (about one " +
+                   "per 33 ms of round trip, less one), and plays the larger of the two players' values. Direct Connect uses this value as it is."},
+            {label: "Open the game port on the router (UPnP)", kind: "choice", values: ["No", "Yes"],
+             get: () => appSettings.upnp ? 1 : 0, set: (i) => appSettings.upnp = i === 1,
+             help: "Asks the router to forward the game port to this PC, so an opponent's packets get in even where hole punching " +
+                   "would not. Without it, matches still connect by hole punching or through the server."},
+            {label: "UPnP", kind: "info", value: () => upnp.status !== "" ? upnp.status : appSettings.upnp ? "not asked yet" : "off"},
             {label: "Game port (UDP)", kind: "text", value: () => String(appSettings.netPort),
              edit: () => root.app.keyboard("UDP port", String(appSettings.netPort), true, 5,
                                            (t) => { const p = parseInt(t); if (p > 1023 && p < 65536) appSettings.netPort = p })},
@@ -103,6 +116,8 @@ Item {
         ]
     ]
     readonly property var rows: rowsByTab[tab]
+    // a line that explains the chosen row (a row's `help`), above the panel
+    readonly property string help: rows[row] && rows[row].help ? rows[row].help : ""
 
     function setTab(i) { tab = (i + tabs.length) % tabs.length; row = 0 }
     function nav(a) {
@@ -208,6 +223,21 @@ Item {
         font.family: Theme.font
         font.pixelSize: Theme.px(17)
         font.letterSpacing: Theme.px(1)
+    }
+
+    Text {
+        visible: root.help !== ""
+        anchors.left: panel.left
+        anchors.right: panel.right
+        anchors.bottom: panel.top
+        anchors.bottomMargin: Theme.px(10)
+        text: root.help
+        wrapMode: Text.WordWrap
+        color: Theme.dim
+        font.family: Theme.font
+        font.pixelSize: Theme.px(19)
+        font.weight: Font.DemiBold
+        font.letterSpacing: Theme.px(0.5)
     }
 
     Rectangle {
