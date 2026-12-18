@@ -63,8 +63,7 @@ public:
     void command(int handle, const QString& line);
     void dropHandle(int handle);
 
-    // tests: a message as it is (the --shot harness's steps for the game's window); the game's output lines come back
-    // as testLine
+    // a message as it is (tests: the --shot harness's steps for the game's window, its pictures)
     void send(const QJsonObject& message);
     // tests: stops the game's GameSession (as its pause menu's LEAVE MATCH ends the game)
     void stopGame();
@@ -75,7 +74,6 @@ signals:
     void linkStarted(const QString& set);
     void linkParked();
     void crashed(const QString& why);
-    void testLine(const QString& line);
     void message(const QJsonObject& m);  // every message from the game (tests)
 
 private:

@@ -116,8 +116,9 @@ void GameLink::allowLauncher()
 
 void GameLink::placeNear(const QJsonValue& launcher)
 {
-    // the game's window opens on the launcher's screen (the first time, and in tests); its place is its own after that
-    if (!window_ || !launcher.isArray())
+    // a window that opens goes to the launcher's screen (full screen there; in a window, at its own place from last
+    // time if that is on this screen); one that is open stays where the player has it
+    if (!window_ || window_->isVisible() || !launcher.isArray() || launcher.toArray().size() != 4)
         return;
     const QJsonArray a = launcher.toArray();
     const QPoint centre(a.at(0).toInt() + a.at(2).toInt() / 2, a.at(1).toInt() + a.at(3).toInt() / 2);
@@ -179,8 +180,10 @@ void GameLink::onMessage(const QJsonObject& m)
     } else if (t == QLatin1String("open")) {
         openHandle(m.value(QStringLiteral("h")).toInt(), str("game"), str("dir"));
     } else if (t == QLatin1String("cmd")) {
-        if (LinkHandle* l = handles_.value(m.value(QStringLiteral("h")).toInt()))
+        if (LinkHandle* l = handles_.value(m.value(QStringLiteral("h")).toInt())) {
+            placeNear(m.value(QStringLiteral("launcher")));  // a match's start: its window comes up there
             l->command(str("line"));
+        }
     } else if (t == QLatin1String("drop")) {
         if (LinkHandle* l = handles_.take(m.value(QStringLiteral("h")).toInt())) {
             l->disconnect(this);

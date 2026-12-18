@@ -118,6 +118,8 @@ int main(int argc, char* argv[])
         session.setAutoplay(qEnvironmentVariable("MKA_AUTOPLAY"));
     if (kv.contains("hashlog"))
         session.setHashLog(kv.value("hashlog"));
+    else if (qEnvironmentVariableIsSet("MKA_HASHLOG"))  // tests: and their states' hashes, to compare with the other side
+        session.setHashLog(qEnvironmentVariable("MKA_HASHLOG"));
     if (probe) {
         settings.setVolume(0);
         probe->attachPad();  // its virtual controller, pressed by its script

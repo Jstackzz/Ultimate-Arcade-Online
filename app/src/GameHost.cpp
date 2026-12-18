@@ -9,9 +9,11 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QQuickWindow>
 #include <QRandomGenerator>
 
 #include <cstdio>
@@ -202,6 +204,17 @@ void GameHost::allowForeground()
         AllowSetForegroundWindow(DWORD(id));
 }
 
+// the launcher's window, [x, y, w, h]: the game's window opens on its screen (full screen there, as the setting has it)
+static QJsonArray LauncherRect()
+{
+    for (QWindow* w : QGuiApplication::topLevelWindows())
+        if (w->isVisible() && qobject_cast<QQuickWindow*>(w)) {
+            const QRect g = w->geometry();
+            return {g.x(), g.y(), g.width(), g.height()};
+        }
+    return {};
+}
+
 void GameHost::play(const QString& set, const QString& mode)
 {
     QString err;
@@ -212,7 +225,8 @@ void GameHost::play(const QString& set, const QString& mode)
     idleTimer_.stop();
     setWindow(true, set, mode, false);
     allowForeground();
-    send({{QStringLiteral("t"), QStringLiteral("play")}, {QStringLiteral("set"), set}, {QStringLiteral("mode"), mode}});
+    send({{QStringLiteral("t"), QStringLiteral("play")}, {QStringLiteral("set"), set}, {QStringLiteral("mode"), mode},
+          {QStringLiteral("launcher"), LauncherRect()}});
 }
 
 void GameHost::playNet(const QString& set, int side, int port, const QString& peer, int delay)
@@ -226,7 +240,8 @@ void GameHost::playNet(const QString& set, int side, int port, const QString& pe
     setWindow(true, set, QStringLiteral("net"), false);
     allowForeground();
     send({{QStringLiteral("t"), QStringLiteral("net")}, {QStringLiteral("set"), set}, {QStringLiteral("side"), side},
-          {QStringLiteral("port"), port}, {QStringLiteral("peer"), peer}, {QStringLiteral("delay"), delay}});
+          {QStringLiteral("port"), port}, {QStringLiteral("peer"), peer}, {QStringLiteral("delay"), delay},
+          {QStringLiteral("launcher"), LauncherRect()}});
 }
 
 void GameHost::bringForward()
@@ -280,9 +295,12 @@ void GameHost::command(int handle, const QString& line)
 {
     if (!handles_.contains(handle))
         return;
-    if (line.startsWith(QLatin1String("start ")))
+    QJsonObject m{{QStringLiteral("t"), QStringLiteral("cmd")}, {QStringLiteral("h"), handle}, {QStringLiteral("line"), line}};
+    if (line.startsWith(QLatin1String("start "))) {
         allowForeground();  // the match's window comes up, in front if the launcher was
-    send({{QStringLiteral("t"), QStringLiteral("cmd")}, {QStringLiteral("h"), handle}, {QStringLiteral("line"), line}});
+        m.insert(QStringLiteral("launcher"), LauncherRect());
+    }
+    send(m);
 }
 
 void GameHost::dropHandle(int handle)
@@ -359,9 +377,6 @@ void GameHost::onMessage(const QJsonObject& m)
             else
                 QMetaObject::invokeMethod(online_, method.constData());
         }
-    } else if (t == QLatin1String("line")) {
-        const QString line = m.value(QStringLiteral("text")).toString();
-        emit testLine(line);
     }
     emit message(m);
 }

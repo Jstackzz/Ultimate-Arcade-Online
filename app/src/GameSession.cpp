@@ -343,7 +343,10 @@ Swapped SwapSeed(int localPort, const std::string& peer, int side, const std::at
     sockaddr_in me{};
     me.sin_family = AF_INET;
     me.sin_port = htons(u_short(localPort));
-    me.sin_addr.s_addr = htonl(INADDR_ANY);
+    // a match through the server talks to the launcher's tunnel on this PC only: bound to the loopback, so Windows
+    // Firewall has nothing to ask about the game's program; Direct Connect's peer is another PC
+    const bool local = (ntohl(to.sin_addr.s_addr) >> 24) == 127;
+    me.sin_addr.s_addr = htonl(local ? INADDR_LOOPBACK : INADDR_ANY);
     if (sock == INVALID_SOCKET || bind(sock, reinterpret_cast<sockaddr*>(&me), sizeof(me)) != 0) {
         if (sock != INVALID_SOCKET)
             closesocket(sock);
