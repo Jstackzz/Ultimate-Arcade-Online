@@ -181,6 +181,9 @@ Item {
                 wrapMode: Text.WordWrap
                 text: online.waiting ? (root.creating ? "MAKING YOUR ACCOUNT..." : "SIGNING IN...")
                     : online.error !== "" ? online.error
+                    : online.signInLost && !root.creating
+                      ? "Your saved sign-in is no longer valid (it was signed out on the server, or not used for a long "
+                        + "time): sign in again with your password."
                     : online.state === "offline"
                       ? "The server cannot be reached right now." + (root.welcome ? " Choose Later to play offline." : "")
                     : root.creating

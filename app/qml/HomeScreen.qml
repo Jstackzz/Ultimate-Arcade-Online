@@ -105,13 +105,54 @@ Item {
             font.weight: Font.DemiBold
             font.letterSpacing: Theme.px(1)
         }
-        Text {
-            text: appSettings.playerName
-            color: Theme.gold
-            font.family: Theme.font
-            font.pixelSize: Theme.px(20)
-            font.weight: Font.Bold
-            font.letterSpacing: Theme.px(2)
+        // the server sign-in, not only the name saved on this PC (that one stays when a sign-in is lost, and looked like
+        // one): green and the account once signed in; a click on it otherwise opens the sign-in
+        Item {
+            id: signInState
+            readonly property bool signedIn: online.state === "signedIn"
+            readonly property bool signingIn: !signedIn && (online.waiting || (online.state === "connecting" && online.remembered))
+            width: stateRow.implicitWidth
+            height: stateRow.implicitHeight
+            Row {
+                id: stateRow
+                spacing: Theme.px(10)
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Theme.px(12)
+                    height: width
+                    radius: width / 2
+                    color: signInState.signedIn ? Theme.good : signInState.signingIn ? Theme.gold : Theme.bad
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: text !== ""
+                    text: signInState.signedIn ? online.account : appSettings.playerName
+                    color: signInState.signedIn ? Theme.gold : Theme.dim
+                    font.family: Theme.font
+                    font.pixelSize: Theme.px(20)
+                    font.weight: Font.Bold
+                    font.letterSpacing: Theme.px(2)
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !signInState.signedIn
+                    text: signInState.signingIn ? "SIGNING IN..."
+                        : online.signedInElsewhere ? "SIGNED IN ELSEWHERE"
+                        : online.state === "offline" && online.remembered ? "OFFLINE"
+                        : "NOT SIGNED IN"
+                    color: signInState.signingIn ? Theme.dim : Theme.text
+                    font.family: Theme.font
+                    font.pixelSize: Theme.px(18)
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: Theme.px(1)
+                }
+            }
+            MouseArea {
+                anchors.fill: parent
+                enabled: !signInState.signedIn && !signInState.signingIn
+                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onClicked: root.app.push("signin", {next: "", nextProps: {}})
+            }
         }
     }
 

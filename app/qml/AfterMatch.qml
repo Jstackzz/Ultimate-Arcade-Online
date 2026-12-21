@@ -30,7 +30,9 @@ Item {
     readonly property bool seriesOver: series.state === "over"
     readonly property bool searching: phase === "searching"
     readonly property bool busy: ["found", "connecting", "starting", "playing", "reporting", "finishing"].indexOf(phase) >= 0
-    readonly property bool waiting: searching || busy
+    // the search waits for the sign-in to the server (it came back a moment ago, or is on its way): it starts by itself
+    readonly property bool signingIn: !compact && online.searchWaiting && !searching && !busy
+    readonly property bool waiting: searching || busy || signingIn
     readonly property bool betweenRanked: series.state === "between" && !!series.ranked
     readonly property bool room: !!series.lobby   // a private match's series
     // asking before a ranked set is left ("how": the way out it was asked for, BACK or LEAVE SET)
@@ -94,7 +96,7 @@ Item {
     }
     // out of the screen: the series ends and nothing searches
     function leave() {
-        if (searching || busy) online.cancelSearch()
+        if (searching || busy || signingIn) online.cancelSearch()
         online.leaveSeries(false)
         online.clearResult()
         closeRequested()
@@ -142,7 +144,7 @@ Item {
             GoldText {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.confirming ? "LEAVE THE SET?"
-                    : root.searching ? "SEARCHING"
+                    : root.searching || root.signingIn ? "SEARCHING"
                     : root.phase === "connecting" || root.phase === "starting" ? "CONNECTING"
                     : root.phase === "reporting" || root.phase === "finishing" ? "MATCH OVER"
                     : root.seriesOver ? words.outcomeText
@@ -170,6 +172,7 @@ Item {
                                (root.compact ? "" : "   ·   " + (c.searching || 0) + " SEARCHING THIS GAME")
                     }
                     if (root.busy) return online.phaseText.toUpperCase()
+                    if (root.signingIn) return "SIGNING IN TO THE SERVER..."
                     if (root.seriesOver) return words.eloText
                     if (root.seriesOn) {
                         const score = "YOU " + (root.series.you || 0) + " – " + (root.series.them || 0) + " " +
@@ -201,6 +204,7 @@ Item {
                     }
                     if (root.searching && root.seriesOver && root.rankShown) return words.outcomeText + "   ·   " + words.eloText
                     if (root.searching && root.ranked) return "RANKED: YOU MEET PLAYERS NEAR YOUR ELO FIRST, THEN ANYONE"
+                    if (root.signingIn) return "YOUR SEARCH STARTS AS SOON AS YOU ARE SIGNED IN"
                     if (root.seriesOver || (!root.busy && !root.searching))
                         return root.compact ? "BACK TO THE MENU" : "SEARCH AGAIN, OR GO BACK TO THE ONLINE MENU"
                     return ""

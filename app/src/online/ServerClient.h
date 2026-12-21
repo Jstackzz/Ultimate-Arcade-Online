@@ -26,6 +26,11 @@ public:
     State state() const { return state_; }
     bool isOnline() const { return state_ == State::Online || state_ == State::LoggedIn; }
     bool isLoggedIn() const { return state_ == State::LoggedIn; }
+    // the saved sign-in was turned down for a reason that passes (too many tries, a server error): it is sent again in
+    // a moment (authRetry_), and kept
+    bool resuming() const { return authRetry_.isActive(); }
+    bool canResume() const { return !resumeToken_.isEmpty(); }  // a sign-in this connection signs in with by itself
+    void resumeNow();  // connected, not signed in: the saved sign-in again, at once
     QString address() const { return address_; }
     QString accountName() const;
     QString udpToken() const;
@@ -60,7 +65,9 @@ signals:
     void untrustedCertificate(const QString& fingerprint);
     void loggedIn(const QJsonObject& account);
     void loggedOut();
-    void resumeFailed();
+    // the saved sign-in did not sign in. tokenRefused: the server no longer has it (bad_token: signed out from there, or
+    // run out), so it is of no more use; otherwise it is kept for the next connection
+    void resumeFailed(bool tokenRefused);
     void kicked(const QString& text);
     void tunnelData(const QByteArray& packet);  // the other player's, of a tunnelled match (not in message())
 
@@ -74,6 +81,7 @@ private:
     void onSslErrors(const QList<QSslError>& errors);
     void handle(const QJsonObject& msg);
     void sendHello();
+    void sendAuth();
     void scheduleReconnect();
 
     QSslSocket* sock_;
@@ -82,6 +90,8 @@ private:
     int pingId_ = -1, rttMs_ = -1;
     QElapsedTimer pingClock_;
     QTimer reconnectTimer_;
+    QTimer authRetry_;
+    int authTries_ = 0;
     QByteArray buffer_;
     State state_ = State::Offline;
     QString address_, host_, fingerprint_, peerFingerprint_, resumeToken_;

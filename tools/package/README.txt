@@ -86,6 +86,9 @@ The first time you press START, the app asks you to make an account on the MK3D 
 password), or to sign in with the one you have (MK3D Online accounts work here too: I ALREADY HAVE AN ACCOUNT). Not
 now? Press B (Later): you can do it any time from a game's ONLINE.
 
+The top right of the game menu says whether you are signed in: your name with a green dot when you are, NOT SIGNED IN
+(click it to sign in) when you are not. With Remember me on, the app signs you in by itself each time it starts.
+
 Pick a game, then ONLINE. Ranked, Kasual, Lobbies, Online Practice and the leaderboard need that account. Direct
 Connect needs none: one player hosts, the other types the host's address (the host forwards the game port, 7101 UDP,
 on their router).

@@ -53,6 +53,15 @@ OnlineHub::OnlineHub(QObject* parent) : QObject(parent)
     connect(server_, &ServerClient::stateChanged, this, [this] {
         if (!server_->isOnline())
             waiting_ = false;
+        // a search the server forgot with the connection (MatchController's handler, connected first, has ended it):
+        // the same search again once this is signed in again, which it does by itself
+        if (server_->state() == ServerClient::State::Offline && match_->takeLostSearch() && server_->canResume() &&
+            !test_.on) {
+            setPendingSearch(match_->lastRequest().game, match_->lastRequest().ranked);
+            applog::write(QStringLiteral("hub: the server connection dropped during a search: it starts again once "
+                                         "signed in again"));
+            emit notice(tr("Lost the server for a moment: the search starts again as soon as you are back."));
+        }
         emit changed();
     });
     connect(server_, &ServerClient::message, this, &OnlineHub::onMessage);
@@ -64,6 +73,8 @@ OnlineHub::OnlineHub(QObject* parent) : QObject(parent)
     connect(server_, &ServerClient::loggedIn, this, [this](const QJsonObject& account) {
         waiting_ = false;
         error_.clear();
+        signInLost_ = false;
+        elsewhere_ = false;
         S()->setPlayerName(Str(account, "name"));
         S()->setToken(remember_ ? Str(account, "token") : QString());
         send({{QStringLiteral("type"), QStringLiteral("online")}});
@@ -74,6 +85,8 @@ OnlineHub::OnlineHub(QObject* parent) : QObject(parent)
             sendPlayersOpen();
         emit changed();
         emit signedIn();
+        if (runPendingSearch())
+            return;
         if (test_.on && tour_->testSignedIn())  // a tournament test
             return;
         if (test_.on && !test_.players.isEmpty()) {
@@ -129,13 +142,30 @@ OnlineHub::OnlineHub(QObject* parent) : QObject(parent)
         emit inviteChanged();
         emit changed();
     });
-    connect(server_, &ServerClient::resumeFailed, this, [this] {
-        S()->setToken(QString());
+    connect(server_, &ServerClient::resumeFailed, this, [this](bool tokenRefused) {
         waiting_ = false;
+        const bool searchWaited = !pendingGame_.isEmpty();
+        setPendingSearch(QString());
+        if (tokenRefused) {
+            // signed out on the server, or unused for 30 days: of no more use. Anything else that turned it down
+            // passes (ServerClient tries it again, and it stays for the next start)
+            S()->setToken(QString());
+            signInLost_ = true;
+            applog::write(QStringLiteral("hub: the server no longer has the saved sign-in: signing in again needs "
+                                         "the password"));
+            emit notice(tr("Your saved sign-in ran out: sign in again from a game's ONLINE."));
+        } else {
+            applog::write(QStringLiteral("hub: the saved sign-in was turned down again: kept for the next try"));
+            if (searchWaited)
+                emit notice(tr("Could not sign in to the server just now: try the search again in a minute."));
+        }
         emit changed();
     });
     connect(server_, &ServerClient::kicked, this, [this](const QString&) {
-        S()->setToken(QString());
+        // the saved sign-in stays: this PC signs in again at its next start (or ONLINE), the other place then out.
+        // (Wiping it here signed out every copy on the PC for good when two of them had signed in with it.)
+        setPendingSearch(QString());
+        elsewhere_ = true;
         fail(tr("Your account signed in somewhere else."));
     });
 
@@ -252,6 +282,7 @@ QString OnlineHub::state() const
 QString OnlineHub::account() const { return server_->accountName(); }
 QString OnlineHub::lastName() const { return S()->savedName(); }
 bool OnlineHub::remembered() const { return !S()->token().isEmpty(); }
+bool OnlineHub::signedInElsewhere() const { return elsewhere_ && server_->state() == ServerClient::State::Offline; }
 bool OnlineHub::newHere() const { return S()->token().isEmpty() && S()->savedName().isEmpty(); }
 QString OnlineHub::motd() const { return Str(server_->welcome(), "motd"); }
 
@@ -417,14 +448,16 @@ void OnlineHub::connectServer()
         return;
     error_.clear();
     const QString token = S()->token();
-    server_->setResumeToken(token);
-    waiting_ = !token.isEmpty();
+    if (!token.isEmpty())
+        server_->setResumeToken(token);
+    waiting_ = server_->canResume();
     server_->connectTo(S()->server(), S()->fingerprint());
     emit changed();
 }
 
 void OnlineHub::signIn(const QString& name, const QString& password, bool remember)
 {
+    signInLost_ = false;
     remember_ = remember;
     error_.clear();
     waiting_ = true;
@@ -453,6 +486,7 @@ void OnlineHub::createAccount(const QString& name, const QString& password, bool
 
 void OnlineHub::signOut()
 {
+    setPendingSearch(QString());
     match_->cancelSearch(tr("because the player signed out"));
     if (!lobby_.isEmpty())
         leaveLobby();
@@ -666,7 +700,7 @@ void OnlineHub::onMessage(const QJsonObject& msg)
             }
             fail(text);
         } else if (re == QLatin1String("auth")) {
-            waiting_ = false;
+            waiting_ = server_->resuming();  // tried again in a moment (ServerClient), or not
             emit changed();
         } else if (re == QLatin1String("lobby_ready")) {
             emit notice(text);
@@ -722,6 +756,20 @@ bool OnlineHub::search(const QString& game, bool ranked)
     req.maxPing = S()->maxPing();
     req.delay = cfg::inputDelay();
     req.deathTraps = false;
+    if (!server_->isLoggedIn() && (server_->canResume() || remembered()) && !test_.on) {
+        // the connection dropped a moment ago, or the saved sign-in is still on its way: the search starts once
+        // signed in, not "Sign in first." to a player whose name the menus show
+        setPendingSearch(game, ranked);
+        if (server_->state() == ServerClient::State::Offline)
+            connectServer();
+        else if (server_->state() == ServerClient::State::Online && !server_->resuming())
+            server_->resumeNow();
+        waiting_ = true;
+        applog::write(QStringLiteral("hub: a %1 search waits for the sign-in").arg(game));
+        emit notice(tr("Signing in to the server: your search starts in a moment."));
+        emit changed();
+        return true;
+    }
     QString err;
     if (!match_->findMatch(req, &err)) {
         emit notice(err);
@@ -733,13 +781,44 @@ bool OnlineHub::search(const QString& game, bool ranked)
     return true;
 }
 
-void OnlineHub::cancelSearch() { match_->cancelSearch(); }
+void OnlineHub::cancelSearch()
+{
+    setPendingSearch(QString());
+    match_->cancelSearch();
+}
+
+bool OnlineHub::runPendingSearch()
+{
+    if (pendingGame_.isEmpty())
+        return false;
+    const QString game = pendingGame_;
+    const bool ranked = pendingRanked_;
+    setPendingSearch(QString());
+    if (match_->phase() != MatchController::Phase::Idle || !lobby_.isEmpty())
+        return false;
+    applog::write(QStringLiteral("hub: signed in: the %1 search that waited for it starts").arg(game));
+    return search(game, ranked);
+}
+
+void OnlineHub::setPendingSearch(const QString& game, bool ranked)
+{
+    if (pendingGame_ == game && (game.isEmpty() || pendingRanked_ == ranked))
+        return;
+    pendingGame_ = game;
+    pendingRanked_ = ranked;
+    emit matchChanged();
+}
 void OnlineHub::accept() { match_->accept(); }
 void OnlineHub::decline() { match_->decline(tr("by the player")); }
 void OnlineHub::declineAndSearchOn() { match_->declineAndSearchOn(); }
 void OnlineHub::rematch() { match_->seriesReady(true, QStringLiteral("rematch")); }
 bool OnlineHub::willSearchOn() const { return match_->willSearchOn(); }
-void OnlineHub::leaveSeries(bool searchOn) { match_->leaveSeries(searchOn); }
+void OnlineHub::leaveSeries(bool searchOn)
+{
+    if (!searchOn)
+        setPendingSearch(QString());  // out of the screen: nothing searches afterwards, a search waiting for the sign-in neither
+    match_->leaveSeries(searchOn);
+}
 
 void OnlineHub::clearResult()
 {

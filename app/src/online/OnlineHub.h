@@ -20,6 +20,10 @@ class OnlineHub : public QObject {
     Q_PROPERTY(QString account READ account NOTIFY changed)
     Q_PROPERTY(QString lastName READ lastName NOTIFY changed)  // the name signed in with last
     Q_PROPERTY(bool remembered READ remembered NOTIFY changed)  // a sign-in to resume
+    // the server turned the saved sign-in down for good (bad_token): the sign-in screen says so
+    Q_PROPERTY(bool signInLost READ signInLost NOTIFY changed)
+    // this account signed in somewhere else, which took the connection: this PC waits (ONLINE signs in here again)
+    Q_PROPERTY(bool signedInElsewhere READ signedInElsewhere NOTIFY changed)
     // this PC never signed in (no sign-in remembered, no name saved): the first PRESS START asks for an account
     Q_PROPERTY(bool newHere READ newHere NOTIFY changed)
     Q_PROPERTY(bool waiting READ waiting NOTIFY changed)        // a sign-in on its way
@@ -52,6 +56,8 @@ class OnlineHub : public QObject {
     // spectating (docs/PROTOCOL.md 1.10.1): a lobby match this player's game plays as they watch it (its start
     // included); gameBusy: the game still has a match (played, watched, or its end playing), so Ready waits for it
     Q_PROPERTY(bool willSearchOn READ willSearchOn NOTIFY matchChanged)  // a series is over: the search goes on
+    // a search that waits for the sign-in (the connection came back a moment ago, or the saved sign-in is on its way)
+    Q_PROPERTY(bool searchWaiting READ searchWaiting NOTIFY matchChanged)
     Q_PROPERTY(bool watching READ watching NOTIFY matchChanged)
     Q_PROPERTY(bool gameBusy READ gameBusy NOTIFY matchChanged)
     // King of the Hill (1.10.2), from the lobby's state: the seconds its two players have left to ready while someone
@@ -88,6 +94,9 @@ public:
     bool remembered() const;
     bool newHere() const;
     bool waiting() const { return waiting_; }
+    bool signInLost() const { return signInLost_; }
+    bool signedInElsewhere() const;
+    bool searchWaiting() const { return !pendingGame_.isEmpty(); }
     QString error() const { return error_; }
     QString motd() const;
     int onlineCount() const { return onlineCount_; }
@@ -258,6 +267,14 @@ private:
     QTimer clock_;
     bool remember_ = true;
     bool waiting_ = false;
+    bool signInLost_ = false;
+    bool elsewhere_ = false;
+    // a search asked for (or cut off by a dropped connection) while the saved sign-in was on its way: it starts once
+    // signed in (runPendingSearch)
+    QString pendingGame_;
+    bool pendingRanked_ = false;
+    bool runPendingSearch();
+    void setPendingSearch(const QString& game, bool ranked = false);
     QString error_;
     int onlineCount_ = 0;
     QVariantMap gameCounts_;

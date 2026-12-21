@@ -42,6 +42,10 @@ ServerClient::ServerClient(QObject* parent) : QObject(parent), sock_(new QSslSoc
     connect(&reconnectTimer_, &QTimer::timeout, this, [this] {
         if (!userDisconnect_ && state_ == State::Offline) connectTo(address_, fingerprint_);
     });
+    authRetry_.setSingleShot(true);
+    connect(&authRetry_, &QTimer::timeout, this, [this] {
+        if (state_ == State::Online && !resumeToken_.isEmpty()) sendAuth();
+    });
 }
 
 QString ServerClient::normalizeFingerprint(const QString& text) {
@@ -80,6 +84,7 @@ void ServerClient::connectTo(const QString& address, const QString& fingerprint)
 
     sock_->abort();
     reconnectTimer_.stop();  // abort() may have scheduled a reconnect for the old connection
+    authRetry_.stop();
     buffer_.clear();
     welcome_ = {};
     account_ = {};
@@ -257,9 +262,11 @@ void ServerClient::handle(const QJsonObject& msg) {
         applog::write(QStringLiteral("server: welcome from %1 %2, %3 online")
                           .arg(msg.value(QStringLiteral("server")).toString(), msg.value(QStringLiteral("version")).toString())
                           .arg(msg.value(QStringLiteral("online")).toInt()));
-        if (!resumeToken_.isEmpty())
-            send({{QStringLiteral("type"), QStringLiteral("auth")}, {QStringLiteral("token"), resumeToken_}});
+        authTries_ = 0;
+        authRetry_.stop();
+        if (!resumeToken_.isEmpty()) sendAuth();
     } else if (type == QLatin1String("account")) {
+        authRetry_.stop();
         account_ = msg;
         resumeToken_ = msg.value(QStringLiteral("token")).toString();
         setState(State::LoggedIn);
@@ -277,8 +284,23 @@ void ServerClient::handle(const QJsonObject& msg) {
         const QString re = msg.value(QStringLiteral("re")).toString();
         applog::write(QStringLiteral("server: error %1 (%2): %3").arg(code, re, msg.value(QStringLiteral("message")).toString()));
         if (re == QLatin1String("auth")) {
-            resumeToken_.clear();
-            emit resumeFailed();
+            // Only bad_token says the saved sign-in is no good. Anything else (rate_limited: this network's wrong
+            // passwords, from anyone on it; a server error; a server starting up) passes: the same sign-in is tried
+            // again a few times on this connection, and kept for the next one. (It used to be thrown away at once,
+            // and the player, whose name the menus still showed, was signed out for good.)
+            constexpr int kAuthTries = 4;  // 5, 10, 20 and 40 s apart
+            if (code == QLatin1String("bad_token")) {
+                resumeToken_.clear();
+                emit resumeFailed(true);
+            } else if (authTries_ < kAuthTries) {
+                const int delayMs = 5000 << authTries_++;
+                authRetry_.start(delayMs);
+                applog::write(QStringLiteral("server: the saved sign-in was not taken (%1): trying again in %2 s")
+                                  .arg(code)
+                                  .arg(delayMs / 1000));
+            } else {
+                emit resumeFailed(false);
+            }
         } else if (code == QLatin1String("logged_in_elsewhere")) {
             account_ = {};
             resumeToken_.clear();
@@ -292,8 +314,20 @@ void ServerClient::handle(const QJsonObject& msg) {
     emit message(msg);
 }
 
+void ServerClient::resumeNow() {
+    if (state_ != State::Online || resumeToken_.isEmpty()) return;
+    authRetry_.stop();
+    authTries_ = 0;
+    sendAuth();
+}
+
+void ServerClient::sendAuth() {
+    send({{QStringLiteral("type"), QStringLiteral("auth")}, {QStringLiteral("token"), resumeToken_}});
+}
+
 void ServerClient::onDisconnected() {
     pingTimer_.stop();
+    authRetry_.stop();
     const bool wasLoggedIn = state_ == State::LoggedIn;
     account_ = {};
     setState(State::Offline);

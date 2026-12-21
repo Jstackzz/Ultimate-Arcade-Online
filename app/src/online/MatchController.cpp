@@ -96,6 +96,7 @@ MatchController::MatchController(ServerClient* server, QObject* parent)
     connect(server_, &ServerClient::stateChanged, this, [this](ServerClient::State s) {
         if (s != ServerClient::State::Offline) return;
         if (phase_ == Phase::Searching || phase_ == Phase::Found || phase_ == Phase::Connecting) {
+            lostSearch_ = phase_ == Phase::Searching;
             searchOn_ = false;
             searchOnTimer_.stop();
             releaseUdp();
@@ -813,6 +814,7 @@ bool MatchController::prepareGame(const QString& gameId, QString* error) {
 }
 
 bool MatchController::findMatch(const QueueRequest& req, QString* error) {
+    lostSearch_ = false;
     if (!server_->isLoggedIn()) {
         if (error) *error = tr("Sign in first.");
         return false;
@@ -870,6 +872,7 @@ void MatchController::cancelSearch(const QString& why) {
     // waiting for a series' game to be free included)
     searchAfterSeries_ = false;
     searchOn_ = false;
+    lostSearch_ = false;
     searchOnTimer_.stop();
     const bool searching = phase_ == Phase::Searching;
     const QString reason = why.isEmpty() ? tr("by the player") : why;
